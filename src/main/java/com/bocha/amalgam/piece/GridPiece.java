@@ -37,8 +37,6 @@ import com.bocha.amalgam.AmalgamBlock;
  */
 public record GridPiece(ResourceLocation id, PieceType type, int column, int row, Direction facing, boolean sideAlongX) implements SpotPlaced {
 	public static final ResourceLocation KIND = Amalgam.id("grid");
-	/** Saved with each piece, for upgrades (see {@link AmalgamPieces#upgrade}) to tell what was saved before a change. */
-	public static final int VERSION = 1;
 
 	/** Where the held item would go used as {@code context} describes (see {@link AmalgamBlock#aimOrBeside}). */
 	public static Placement placement(BlockPlaceContext context, Holder.Reference<PieceType> definition) {
@@ -155,7 +153,6 @@ public record GridPiece(ResourceLocation id, PieceType type, int column, int row
 
 	@Override
 	public void save(CompoundTag tag, HolderLookup.Provider registries) {
-		tag.putInt("Version", VERSION);
 		tag.putString("Piece", id.toString());
 		tag.putInt("Column", column);
 		tag.putInt("Row", row);
