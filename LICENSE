@@ -1,0 +1,35 @@
+Copyright (c) 2026 Bocha. All Rights Reserved.
+
+No part of Amalgam Lib may be copied, modified, distributed, or used without
+the permission of the copyright holder, except as allowed below.
+
+Personal use: you may download, install, and play
+Amalgam Lib, and make private modpacks or changes for your own use, as long as
+you do not share them with anyone else.
+
+Use as a dependency: Amalgam Lib is intended to be used as a dependency by
+other mods and datapacks, to add decorative pieces of their own. Doing so is
+allowed: other mods may require Amalgam Lib and use its API, and datapacks may
+use its data formats, without needing permission, as long as no part of
+Amalgam Lib's code or assets is copied into them.
+
+No bundling: Amalgam Lib may not be bundled, embedded, or included inside
+another mod, datapack, or file in any form, including jar-in-jar. Mods that
+depend on it must have players download it separately from its official
+CurseForge or Modrinth page.
+
+Modpacks: Official versions of Amalgam Lib posted by the copyright holder
+on CurseForge or Modrinth may be included in any modpack, and that modpack may
+be published on any site or launcher, including third-party sites, as long as
+Amalgam Lib is downloaded directly from CurseForge or Modrinth (for example by
+the platform's own modpack system, or through CurseForge's third-party
+distribution setting), and no copy of Amalgam Lib's files is stored in or
+shipped with the modpack itself. Copies of Amalgam Lib hosted anywhere other
+than CurseForge or Modrinth, or shipped inside a modpack's files, are not
+covered by this permission.
+
+This repository is public so that its code can be read, and to help the
+authors of other mods and datapacks add their own pieces. Being public does not
+grant any right to copy, modify, or redistribute the code.
+
+Amalgam Lib is provided as is, without warranty of any kind.
