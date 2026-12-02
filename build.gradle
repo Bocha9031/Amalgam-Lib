@@ -14,11 +14,6 @@ neoForge {
     runs {
         client {
             client()
-
-            programArgument '--username'
-            programArgument 'Bocha9031'
-            programArgument '--uuid'
-            programArgument 'f2d2b849-fab2-456d-8270-e9ba9995a4f6'
         }
         server {
             server()
