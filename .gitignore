@@ -1,0 +1,44 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Dev runtime (game instance: worlds, logs, crash reports, downloaded mods, configs)
+run/
+run-client2/
+run-gametest/
+runs/
+run-data/
+
+# Third-party dependency jars (not yours to redistribute)
+libs/
+
+# Generated data
+src/generated/.cache/
+
+# IDEs
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+bin/
+out/
+eclipse/
+
+# Crash / logs
+hs_err_pid*.log
+replay_pid*.log
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets / local config
+*.env
+local.properties

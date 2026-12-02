@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="amalgam_lib"
+version="0.1.0"
+displayName="Amalgam Lib"
+logoFile="icon.png"
+authors="Bocha"
+displayURL="https://www.curseforge.com/minecraft/mc-mods/amalgam-lib"
+description="A library for small decorative pieces that share one block space, added by mods or datapacks."
+
+[[dependencies.amalgam_lib]]
+    modId="neoforge"
+    type="required"
+    versionRange="[21.1.232,)"
+    ordering="AFTER"
+    side="BOTH"
+
+[[dependencies.amalgam_lib]]
+    modId="minecraft"
+    type="required"
+    versionRange="[1.21.1]"
+    ordering="AFTER"
+    side="BOTH"

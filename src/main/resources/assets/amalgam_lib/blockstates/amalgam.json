@@ -1,0 +1,5 @@
+{
+  "variants": {
+    "": { "model": "amalgam_lib:block/amalgam" }
+  }
+}

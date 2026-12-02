@@ -1,0 +1,47 @@
+plugins {
+    id 'eclipse'
+    id 'net.neoforged.moddev' version '2.0.141'
+}
+
+version = '0.1.0'
+base.archivesName = "amalgam_lib-1.21.1"
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = "21.1.266"
+
+    runs {
+        client {
+            client()
+
+            programArgument '--username'
+            programArgument 'Bocha9031'
+            programArgument '--uuid'
+            programArgument 'f2d2b849-fab2-456d-8270-e9ba9995a4f6'
+        }
+        server {
+            server()
+        }
+
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+    }
+
+    mods {
+        amalgam_lib {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
+}
+
+dependencies {
+    // Only for the optional Jade plugin (compat/JadePlugin); Jade isn't needed to run the mod.
+    compileOnly files('libs/Jade-1.21.1-NeoForge-15.9.4.jar')
+}
