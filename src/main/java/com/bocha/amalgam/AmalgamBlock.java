@@ -433,12 +433,12 @@ public class AmalgamBlock extends Block implements EntityBlock {
 		return hardness <= 0 ? 1.0F : progress * HARDNESS / hardness;
 	}
 
-	// With more than one item in the space, mining breaks only the piece being looked at (the top label, off a pile): its
-	// own sound and bits, rather than the whole block's. The block itself stays (see onDestroyedByPlayer).
+	// With more than one piece in the space, mining breaks only the piece being looked at (the whole of a pile): its own
+	// sound and bits, rather than the whole block's. The block itself stays (see onDestroyedByPlayer).
 	@Override
 	public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
 		AmalgamBlockEntity space = space(level, pos);
-		if (space == null || space.itemCount() <= 1)
+		if (space == null || space.size() <= 1)
 			return super.playerWillDestroy(level, pos, state, player);
 		if (level instanceof ServerLevel server) {
 			int index = targetedPiece(space, pos, player);
@@ -448,20 +448,24 @@ public class AmalgamBlock extends Block implements EntityBlock {
 		return state;
 	}
 
-	// The piece being mined comes off, dropping as itself when the player could harvest it, and the block is kept for the
-	// rest. The last item in the space breaks the block as usual.
+	// The piece being mined comes off whole (every item of a pile), dropping its items when the player could harvest it,
+	// and the block is kept for the rest. The last piece in the space breaks the block as usual.
 	@Override
 	public boolean onDestroyedByPlayer(BlockState state, Level level, BlockPos pos, Player player, boolean willHarvest, FluidState fluid) {
 		AmalgamBlockEntity space = space(level, pos);
-		if (space == null || space.itemCount() <= 1)
+		if (space == null || space.size() <= 1)
 			return super.onDestroyedByPlayer(state, level, pos, player, willHarvest, fluid);
 		if (!level.isClientSide) {
 			int index = targetedPiece(space, pos, player);
 			if (index >= 0) {
-				Taken taken = takeOff(level, pos, space, index);
-				dropContents(level, pos, taken.contents());
+				AmalgamPiece piece = space.piece(index);
+				List<ItemStack> contents = contentsOf(piece);
+				// Out of the space first, so what it held isn't dropped again (see onRemove).
+				space.remove(index);
+				dropContents(level, pos, contents);
 				if (willHarvest) {
-					popResource(level, pos, taken.item());
+					for (ItemStack drop : piece.drops(level))
+						popResource(level, pos, drop.copy());
 					player.awardStat(Stats.BLOCK_MINED.get(this));
 					player.causeFoodExhaustion(0.005F);
 				}

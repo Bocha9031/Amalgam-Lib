@@ -220,14 +220,14 @@ the middle of the block, facing north.
 
 ## 3. A stack of coins
 
-Shows a piece made of several items: use another coin on it to add one, and take them off one at a time. The library
+Shows a piece made of several items: use another coin on it to add one, take them off one at a time by crouch right-clicking, or mine the whole pile at once. The library
 needs only these to treat it as a pile:
 
 | Method | What it's for |
 |---|---|
-| `count()` | how many items it's made of, so taking one off or mining it leaves the rest |
+| `count()` | how many items it's made of, so crouch right-clicking takes one off and leaves the rest (mining takes the whole pile) |
 | `withoutTop()` | what's left once the top item is off, or null for nothing |
-| `drops()` | everything, when it falls or breaks |
+| `drops()` | everything, when it falls or breaks (optional: by default every item that taking them off one at a time would give) |
 | `useItemOn` | adding to it |
 
 ```java

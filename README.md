@@ -7,7 +7,7 @@ datapacks give it pieces.
 - **Loader:** NeoForge 21.1.x
 - **Java:** 21
 - **Mod ID:** `amalgam_lib`
-- **Mod version:** 0.1.0 (see [CHANGELOG.md](CHANGELOG.md))
+- **Mod version:** 0.2.0 (see [CHANGELOG.md](CHANGELOG.md))
 
 ## Plain decorations (no code)
 

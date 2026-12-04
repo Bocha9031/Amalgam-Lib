@@ -1,6 +1,7 @@
 package com.bocha.amalgam.piece;
 
 import net.minecraft.resources.ResourceLocation;
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.annotation.Nullable;
@@ -92,9 +93,19 @@ public interface AmalgamPiece {
 		return 1;
 	}
 
-	/** The items it's made of, dropped when it breaks. What it holds is said apart, by {@link #contents}. */
+	/**
+	 * The items it's made of, dropped when it breaks. What it holds is said apart, by {@link #contents}. By default, every
+	 * item of a pile, the same ones taking them off one at a time gives: its {@link #item}, then each of what
+	 * {@link #withoutTop} leaves in turn, at most {@link #count} of them.
+	 */
 	default List<ItemStack> drops(LevelReader level) {
-		return List.of(item(level));
+		List<ItemStack> drops = new ArrayList<>();
+		AmalgamPiece piece = this;
+		for (int i = 0; i < Math.max(1, count()) && piece != null; i++) {
+			drops.add(piece.item(level));
+			piece = piece.withoutTop();
+		}
+		return drops;
 	}
 
 	/**
