@@ -1,7 +1,6 @@
 package com.bocha.amalgam.client;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,18 +15,18 @@ import org.joml.Vector3f;
 
 import com.mojang.math.Transformation;
 
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.client.ChunkRenderTypeSet;
-import net.neoforged.neoforge.client.model.IQuadTransformer;
-import net.neoforged.neoforge.client.model.QuadTransformers;
-import net.neoforged.neoforge.client.model.data.ModelData;
+import net.neoforged.neoforge.client.model.quad.BakedColors;
+import net.neoforged.neoforge.client.model.quad.QuadTransforms;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
 import com.bocha.amalgam.piece.SpotPlaced;
@@ -42,18 +41,18 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 
 	private final Class<P> kind;
 	/** The model a piece is drawn with. */
-	private final Function<P, BakedModel> modelOf;
-	/** The amalgam's block state, which the models' render types can depend on. */
+	private final Function<P, BlockStateModel> modelOf;
+	/** The amalgam's block state, which the models' parts can depend on. */
 	private final BlockState state;
 	/** The colour (ARGB) a piece's model is tinted, or null for a kind drawn as its textures are. */
 	@Nullable
 	private final ToIntFunction<P> tint;
 	/** Whether mining cracks go only on a piece's outside, not what's inside its model. */
 	private final Predicate<P> crackOutsideOnly;
-	/** The quads of each look of piece in each render type (null for all of them), turned and moved, worked out once. */
-	private final Map<List<Object>, List<BakedQuad>> placed = new ConcurrentHashMap<>();
+	/** The quads of each look of piece, turned and moved, worked out once. */
+	private final Map<Object, List<BakedQuad>> placed = new ConcurrentHashMap<>();
 
-	SpotModels(Class<P> kind, Function<P, BakedModel> modelOf, BlockState state, @Nullable ToIntFunction<P> tint, Predicate<P> crackOutsideOnly) {
+	SpotModels(Class<P> kind, Function<P, BlockStateModel> modelOf, BlockState state, @Nullable ToIntFunction<P> tint, Predicate<P> crackOutsideOnly) {
 		this.kind = kind;
 		this.modelOf = modelOf;
 		this.state = state;
@@ -61,55 +60,47 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 		this.crackOutsideOnly = crackOutsideOnly;
 	}
 
-	// A model made of parts in different render types (see scribing_tools.json) gives only that type's part.
-	private List<BakedQuad> placed(P piece, @Nullable RenderType renderType) {
-		return placed.computeIfAbsent(Arrays.asList(piece.look(), renderType), key -> place(piece, renderType));
+	// Every quad keeps its own layer, so a model made of parts in different layers (see scribing_tools.json) draws each
+	// part in its own.
+	private List<BakedQuad> placed(P piece) {
+		return placed.computeIfAbsent(piece.look(), look -> place(piece));
 	}
 
-	private List<BakedQuad> place(P piece, @Nullable RenderType renderType) {
+	private List<BakedQuad> place(P piece) {
 		// The same turn as a blockstate's y rotation: none for north, a quarter clockwise for east.
 		float angle = (float) Math.toRadians((piece.facing().toYRot() + 180.0F) % 360.0F);
 		Transformation turn = new Transformation(null, new Quaternionf().rotationY(-angle), null, null);
 		Vector3f move = new Vector3f((float) piece.middleX() / 16.0F - 0.5F, (float) piece.lift() / 16.0F, (float) piece.middleZ() / 16.0F - 0.5F);
-		IQuadTransformer transformer = QuadTransformers.applying(turn.blockCenterToCorner()).andThen(QuadTransformers.applying(new Transformation(move, null, null, null)));
-		if (tint != null)
-			transformer = transformer.andThen(QuadTransformers.applyingColor(tint.applyAsInt(piece)));
-		BakedModel model = modelOf.apply(piece);
-		RandomSource rand = RandomSource.create(42L);
-		List<BakedQuad> quads = new ArrayList<>(model.getQuads(state, null, rand, ModelData.EMPTY, renderType));
-		for (Direction side : Direction.values())
-			quads.addAll(model.getQuads(state, side, rand, ModelData.EMPTY, renderType));
+		Transformation turnInBlock = turn.blockCenterToCorner();
+		Transformation moveToSpot = new Transformation(move, null, null, null);
+		BlockStateModel model = modelOf.apply(piece);
+		List<BlockStateModelPart> parts = new ArrayList<>();
+		model.collectParts(BlockAndTintGetter.EMPTY, BlockPos.ZERO, state, RandomSource.create(42L), parts);
+		List<BakedQuad> quads = new ArrayList<>();
+		for (BlockStateModelPart part : parts) {
+			quads.addAll(part.getQuads(null));
+			for (Direction side : Direction.values())
+				quads.addAll(part.getQuads(side));
+		}
 		List<BakedQuad> all = new ArrayList<>(quads.size());
 		for (BakedQuad quad : quads) {
-			BakedQuad moved = transformer.process(quad);
-			all.add(new BakedQuad(moved.getVertices(), quad.getTintIndex(), Direction.rotate(turn.getMatrix(), quad.getDirection()), quad.getSprite(), quad.isShade(), quad.hasAmbientOcclusion()));
+			BakedQuad moved = QuadTransforms.applyTransformation(QuadTransforms.applyTransformation(quad, turnInBlock), moveToSpot);
+			all.add(new BakedQuad(moved.position0(), moved.position1(), moved.position2(), moved.position3(), moved.packedUV0(), moved.packedUV1(), moved.packedUV2(),
+					moved.packedUV3(), Direction.rotate(turn.getMatrix(), quad.direction()), moved.materialInfo(), moved.bakedNormals(),
+					tint != null ? BakedColors.of(tint.applyAsInt(piece)) : moved.bakedColors()));
 		}
 		return List.copyOf(all);
 	}
 
-	private ChunkRenderTypeSet renderTypes(P piece, RandomSource rand) {
-		return modelOf.apply(piece).getRenderTypes(state, rand, ModelData.EMPTY);
-	}
-
-	// The pieces of one kind can have models in different render types.
-	@Override
-	public ChunkRenderTypeSet renderTypes(List<AmalgamPiece> pieces, RandomSource rand) {
-		List<ChunkRenderTypeSet> types = new ArrayList<>();
-		for (AmalgamPiece piece : pieces)
-			if (kind.isInstance(piece))
-				types.add(renderTypes(kind.cast(piece), rand));
-		return ChunkRenderTypeSet.union(types);
-	}
-
 	// They're moved about, so none of their faces can be culled: all are unsided.
 	@Override
-	public List<BakedQuad> quads(List<AmalgamPiece> pieces, @Nullable Direction side, RandomSource rand, @Nullable RenderType renderType) {
+	public List<BakedQuad> quads(List<AmalgamPiece> pieces, @Nullable Direction side, RandomSource rand) {
 		if (side != null)
 			return List.of();
 		List<BakedQuad> all = new ArrayList<>();
 		for (AmalgamPiece piece : pieces)
-			if (kind.isInstance(piece) && (renderType == null || renderTypes(kind.cast(piece), rand).contains(renderType)))
-				all.addAll(placed(kind.cast(piece), renderType));
+			if (kind.isInstance(piece))
+				all.addAll(placed(kind.cast(piece)));
 		return all;
 	}
 
@@ -118,7 +109,7 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 	public List<BakedQuad> crackedFaces(AmalgamPiece piece) {
 		if (!kind.isInstance(piece))
 			return List.of();
-		List<BakedQuad> quads = placed(kind.cast(piece), null);
+		List<BakedQuad> quads = placed(kind.cast(piece));
 		if (!crackOutsideOnly.test(kind.cast(piece)))
 			return quads;
 		float bottom = Float.MAX_VALUE, top = -Float.MAX_VALUE;
@@ -140,7 +131,7 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 	private static float[] heights(BakedQuad quad) {
 		float[] heights = {Float.MAX_VALUE, -Float.MAX_VALUE};
 		for (int v = 0; v < 4; v++) {
-			float y = Float.intBitsToFloat(quad.getVertices()[v * IQuadTransformer.STRIDE + IQuadTransformer.POSITION + 1]);
+			float y = quad.position(v).y();
 			heights[0] = Math.min(heights[0], y);
 			heights[1] = Math.max(heights[1], y);
 		}
@@ -153,7 +144,8 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 	public TextureAtlasSprite particle(AmalgamPiece piece) {
 		if (!kind.isInstance(piece))
 			return null;
-		TextureAtlasSprite sprite = modelOf.apply(kind.cast(piece)).getParticleIcon(ModelData.EMPTY);
+		var material = modelOf.apply(kind.cast(piece)).particleMaterial(BlockAndTintGetter.EMPTY, BlockPos.ZERO, state);
+		TextureAtlasSprite sprite = material == null ? null : material.sprite();
 		return sprite == null || MissingTextureAtlasSprite.getLocation().equals(sprite.contents().name()) ? null : sprite;
 	}
 

@@ -1,6 +1,6 @@
 package com.bocha.amalgam.compat;
 
-import snownee.jade.api.IWailaClientRegistration;
+import snownee.jade.api.IWailaCommonRegistration;
 import snownee.jade.api.IWailaPlugin;
 import snownee.jade.api.WailaPlugin;
 
@@ -15,7 +15,7 @@ import com.bocha.amalgam.Amalgam;
 @WailaPlugin
 public class JadePlugin implements IWailaPlugin {
 	@Override
-	public void registerClient(IWailaClientRegistration registration) {
-		registration.usePickedResult(Amalgam.BLOCK.get());
+	public void register(IWailaCommonRegistration registration) {
+		registration.blockOperations().pick(Amalgam.BLOCK.getKey());
 	}
 }

@@ -1,6 +1,6 @@
 package com.bocha.amalgam.piece;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import java.util.List;
 
 import javax.annotation.Nullable;
@@ -11,7 +11,6 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -36,7 +35,7 @@ public interface AmalgamPiece {
 	}
 
 	/** Which kind of piece this is, as saved (see {@link AmalgamPieces}). */
-	ResourceLocation kind();
+	Identifier kind();
 
 	/** Its hitbox in its space. */
 	VoxelShape shape();
@@ -125,8 +124,8 @@ public interface AmalgamPiece {
 	 * Right-clicking it with an item. It's {@code index} in {@code space}. Passing lets the block's own use, then the item's,
 	 * have their turn.
 	 */
-	default ItemInteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-		return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+	default InteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+		return InteractionResult.TRY_WITH_EMPTY_HAND;
 	}
 
 	/**

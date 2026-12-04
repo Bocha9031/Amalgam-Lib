@@ -14,13 +14,13 @@ description="A library for small decorative pieces that share one block space, a
 [[dependencies.amalgam_lib]]
     modId="neoforge"
     type="required"
-    versionRange="[21.1.232,)"
+    versionRange="[26.1.2.71,)"
     ordering="AFTER"
     side="BOTH"
 
 [[dependencies.amalgam_lib]]
     modId="minecraft"
     type="required"
-    versionRange="[1.21.1]"
+    versionRange="[26.1.2]"
     ordering="AFTER"
     side="BOTH"

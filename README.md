@@ -3,9 +3,9 @@
 A library for small decorative pieces that share one block space. On its own it adds nothing a player can use: mods and
 datapacks give it pieces.
 
-- **Minecraft:** 1.21.1
-- **Loader:** NeoForge 21.1.x
-- **Java:** 21
+- **Minecraft:** 26.1.2
+- **Loader:** NeoForge 26.1.2.x
+- **Java:** 25
 - **Mod ID:** `amalgam_lib`
 - **Mod version:** 0.1.0 (see [CHANGELOG.md](CHANGELOG.md))
 
@@ -73,7 +73,7 @@ Implement `AmalgamPiece` (or `SpotPiece` for one drawn by copying a model), then
 
 | What | How | When |
 |---|---|---|
-| How it's loaded | `AmalgamPieces.register(ResourceLocation, loader)` | mod constructor |
+| How it's loaded | `AmalgamPieces.register(Identifier, loader)` | mod constructor |
 | Which item places it | `AmalgamPlacing.registerPiece(item, placement)` | common setup |
 | How it's drawn | `AmalgamClient.spotModels`, `pieceModel`, `pieceRenderer` | mod constructor, client only |
 

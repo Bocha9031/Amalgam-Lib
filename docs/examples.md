@@ -54,7 +54,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -79,7 +79,7 @@ import com.bocha.amalgam.placing.AmalgamPlacing;
 /** Pieces are immutable records: to change one, put a new one in its place. */
 public record Lamp(int column, int row, Direction facing, boolean lit) implements SpotPiece {
 	// Saved in worlds, so never change it.
-	public static final ResourceLocation KIND = ResourceLocation.fromNamespaceAndPath("examplemod", "lamp");
+	public static final Identifier KIND = Identifier.fromNamespaceAndPath("examplemod", "lamp");
 
 	/** Call from your mod's constructor. */
 	public static void register(IEventBus modEventBus) {
@@ -114,7 +114,7 @@ public record Lamp(int column, int row, Direction facing, boolean lit) implement
 	}
 
 	@Override
-	public ResourceLocation kind() {
+	public Identifier kind() {
 		return KIND;
 	}
 
@@ -168,9 +168,9 @@ public record Lamp(int column, int row, Direction facing, boolean lit) implement
 	public InteractionResult useWithoutItem(AmalgamBlockEntity space, int index, Level level, BlockPos pos, Player player, BlockHitResult hit) {
 		if (!player.mayBuild())
 			return InteractionResult.PASS;
-		if (!level.isClientSide)
+		if (!level.isClientSide())
 			space.set(index, new Lamp(column, row, facing, !lit));
-		return InteractionResult.sidedSuccess(level.isClientSide);
+		return InteractionResult.SUCCESS;
 	}
 
 	// The kind is saved for you.
@@ -185,10 +185,10 @@ public record Lamp(int column, int row, Direction facing, boolean lit) implement
 	// Return null for data that doesn't make a piece.
 	@Nullable
 	private static Lamp load(CompoundTag tag, HolderLookup.Provider registries) {
-		Direction facing = Direction.byName(tag.getString("Facing"));
+		Direction facing = Direction.byName(tag.getStringOr("Facing", ""));
 		if (facing == null || facing.getAxis() == Direction.Axis.Y)
 			return null;
-		return new Lamp(Math.clamp(tag.getInt("Column"), 0, 1), Math.clamp(tag.getInt("Row"), 0, 1), facing, tag.getBoolean("Lit"));
+		return new Lamp(Math.clamp(tag.getIntOr("Column", 0), 0, 1), Math.clamp(tag.getIntOr("Row", 0), 0, 1), facing, tag.getBooleanOr("Lit", false));
 	}
 }
 ```
@@ -200,17 +200,17 @@ package com.example.examplemod;
 
 import java.util.List;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import com.bocha.amalgam.client.AmalgamClient;
 
 /** Client only. */
 public final class LampClient {
-	/** Call from your mod's constructor, only when {@code FMLEnvironment.dist.isClient()}. */
+	/** Call from your mod's constructor, only when {@code FMLEnvironment.getDist().isClient()}. */
 	public static void register() {
 		AmalgamClient.spotModels(Lamp.class, List.of(
-				ResourceLocation.fromNamespaceAndPath("examplemod", "block/lamp_off"),
-				ResourceLocation.fromNamespaceAndPath("examplemod", "block/lamp_on")), null);
+				Identifier.fromNamespaceAndPath("examplemod", "block/lamp_off"),
+				Identifier.fromNamespaceAndPath("examplemod", "block/lamp_on")), null);
 	}
 }
 ```
@@ -242,8 +242,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -267,7 +267,7 @@ import com.bocha.amalgam.piece.Spots;
 import com.bocha.amalgam.placing.AmalgamPlacing;
 
 public record CoinStack(int column, int row, int coins) implements SpotPiece {
-	public static final ResourceLocation KIND = ResourceLocation.fromNamespaceAndPath("examplemod", "coin_stack");
+	public static final Identifier KIND = Identifier.fromNamespaceAndPath("examplemod", "coin_stack");
 	public static final int MAX = 4;
 
 	public static void register(IEventBus modEventBus) {
@@ -283,21 +283,21 @@ public record CoinStack(int column, int row, int coins) implements SpotPiece {
 
 	// Adding a coin. Using one on a full stack does nothing, rather than starting another stack in the space above.
 	@Override
-	public ItemInteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+	public InteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
 		if (!isKindOf(stack))
-			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+			return InteractionResult.TRY_WITH_EMPTY_HAND;
 		if (coins >= MAX || !player.mayBuild())
-			return ItemInteractionResult.CONSUME;
+			return InteractionResult.CONSUME;
 		CoinStack taller = new CoinStack(column, row, coins + 1);
 		// A taller hitbox has to still fit.
 		if (space.overlaps(taller.shape(), index))
-			return ItemInteractionResult.CONSUME;
-		if (!level.isClientSide) {
+			return InteractionResult.CONSUME;
+		if (!level.isClientSide()) {
 			space.set(index, taller);
 			// The place sound, the stat and the item used up.
 			AmalgamBlock.pieceAdded(level, pos, sound(), player, stack);
 		}
-		return ItemInteractionResult.sidedSuccess(level.isClientSide);
+		return InteractionResult.SUCCESS;
 	}
 
 	@Override
@@ -355,7 +355,7 @@ public record CoinStack(int column, int row, int coins) implements SpotPiece {
 	}
 
 	@Override
-	public ResourceLocation kind() {
+	public Identifier kind() {
 		return KIND;
 	}
 
@@ -388,7 +388,7 @@ public record CoinStack(int column, int row, int coins) implements SpotPiece {
 
 	@Nullable
 	private static CoinStack load(CompoundTag tag, HolderLookup.Provider registries) {
-		return new CoinStack(Math.clamp(tag.getInt("Column"), 0, 1), Math.clamp(tag.getInt("Row"), 0, 1), Math.clamp(tag.getInt("Coins"), 1, MAX));
+		return new CoinStack(Math.clamp(tag.getIntOr("Column", 0), 0, 1), Math.clamp(tag.getIntOr("Row", 0), 0, 1), Math.clamp(tag.getIntOr("Coins", 1), 1, MAX));
 	}
 }
 ```
@@ -398,16 +398,16 @@ package com.example.examplemod;
 
 import java.util.stream.IntStream;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import com.bocha.amalgam.client.AmalgamClient;
 
 /** Client only. */
 public final class CoinStackClient {
-	/** Call from your mod's constructor, only when {@code FMLEnvironment.dist.isClient()}. */
+	/** Call from your mod's constructor, only when {@code FMLEnvironment.getDist().isClient()}. */
 	public static void register() {
 		AmalgamClient.spotModels(CoinStack.class, IntStream.rangeClosed(1, CoinStack.MAX)
-				.mapToObj(coins -> ResourceLocation.fromNamespaceAndPath("examplemod", "block/coins_" + coins)).toList(), null);
+				.mapToObj(coins -> Identifier.fromNamespaceAndPath("examplemod", "block/coins_" + coins)).toList(), null);
 	}
 }
 ```
@@ -446,11 +446,11 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -480,7 +480,7 @@ import com.bocha.amalgam.placing.AmalgamPlacing;
  * @param books  what's in each place, from the left as seen facing it, empty for none; never changed
  */
 public record Shelf(Direction facing, int row, List<ItemStack> books) implements SpotPiece {
-	public static final ResourceLocation KIND = ResourceLocation.fromNamespaceAndPath("examplemod", "shelf");
+	public static final Identifier KIND = Identifier.fromNamespaceAndPath("examplemod", "shelf");
 	public static final int SLOTS = 3, ROWS = 3;
 
 	/** Everything the chunk's drawing of it depends on. */
@@ -522,7 +522,7 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 	 * book belongs to that book, not the one touching it.
 	 */
 	public static int slotAt(Vec3 point, Direction side, BlockPos pos, Direction facing) {
-		Vec3 local = point.subtract(Vec3.atLowerCornerOf(pos)).subtract(Vec3.atLowerCornerOf(side.getNormal()).scale(0.001));
+		Vec3 local = point.subtract(Vec3.atLowerCornerOf(pos)).subtract(Vec3.atLowerCornerOf(side.getUnitVec3i()).scale(0.001));
 		Direction right = facing.getCounterClockWise();
 		double across = right.getAxis().choose(local.x, local.y, local.z);
 		if (right.getAxisDirection() == Direction.AxisDirection.NEGATIVE)
@@ -575,7 +575,7 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 	}
 
 	@Override
-	public ResourceLocation kind() {
+	public Identifier kind() {
 		return KIND;
 	}
 
@@ -632,19 +632,19 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 	}
 
 	@Override
-	public ItemInteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+	public InteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
 		if (!stack.is(ItemTags.BOOKSHELF_BOOKS) || !player.mayBuild())
-			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+			return InteractionResult.TRY_WITH_EMPTY_HAND;
 		int slot = slotAt(hit.getLocation(), hit.getDirection(), pos, facing);
 		Shelf filled = with(slot, stack.copyWithCount(1));
 		// A piece that grows has to check it still fits.
 		if (!books.get(slot).isEmpty() || space.overlaps(filled.shape(), index))
-			return ItemInteractionResult.CONSUME;
-		if (!level.isClientSide) {
+			return InteractionResult.CONSUME;
+		if (!level.isClientSide()) {
 			space.set(index, filled);
 			stack.consume(1, player);
 		}
-		return ItemInteractionResult.sidedSuccess(level.isClientSide);
+		return InteractionResult.SUCCESS;
 	}
 
 	@Override
@@ -652,12 +652,12 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 		int slot = slotAt(hit.getLocation(), hit.getDirection(), pos, facing);
 		if (books.get(slot).isEmpty() || !player.mayBuild())
 			return InteractionResult.PASS;
-		if (!level.isClientSide) {
+		if (!level.isClientSide()) {
 			ItemStack taken = books.get(slot).copy();
 			space.set(index, with(slot, ItemStack.EMPTY));
 			player.getInventory().placeItemBackInInventory(taken);
 		}
-		return InteractionResult.sidedSuccess(level.isClientSide);
+		return InteractionResult.SUCCESS;
 	}
 
 	// Whole stacks are saved, so enchantments and writing are kept.
@@ -670,7 +670,7 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 			if (!books.get(slot).isEmpty()) {
 				CompoundTag book = new CompoundTag();
 				book.putInt("Slot", slot);
-				book.put("Book", books.get(slot).save(registries));
+				book.put("Book", ItemStack.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), books.get(slot)).getOrThrow());
 				list.add(book);
 			}
 		tag.put("Books", list);
@@ -678,17 +678,19 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 
 	@Nullable
 	private static AmalgamPiece load(CompoundTag tag, HolderLookup.Provider registries) {
-		Direction facing = Direction.byName(tag.getString("Facing"));
+		Direction facing = Direction.byName(tag.getStringOr("Facing", ""));
 		if (facing == null || facing.getAxis() == Direction.Axis.Y)
 			return null;
 		List<ItemStack> books = new ArrayList<>(empty());
-		for (Tag element : tag.getList("Books", Tag.TAG_COMPOUND)) {
-			CompoundTag book = (CompoundTag) element;
-			int slot = book.getInt("Slot");
+		for (Tag element : tag.getListOrEmpty("Books")) {
+			if (!(element instanceof CompoundTag book))
+				continue;
+			int slot = book.getIntOr("Slot", -1);
 			if (slot >= 0 && slot < SLOTS)
-				books.set(slot, ItemStack.parseOptional(registries, book.getCompound("Book")));
+				books.set(slot, ItemStack.OPTIONAL_CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), book.getCompoundOrEmpty("Book")).result()
+						.orElse(ItemStack.EMPTY));
 		}
-		return new Shelf(facing, Math.clamp(tag.getInt("Row"), 0, ROWS - 1), books);
+		return new Shelf(facing, Math.clamp(tag.getIntOr("Row", 0), 0, ROWS - 1), books);
 	}
 }
 ```
@@ -697,7 +699,6 @@ The model, `assets/examplemod/models/block/shelf.json`: the bottom shelf facing 
 
 ```json
 {
-  "render_type": "minecraft:solid",
   "textures": { "wood": "minecraft:block/oak_planks", "particle": "minecraft:block/oak_planks" },
   "elements": [
     {"from": [2, 0.5, 11], "to": [14, 1.5, 16], "faces": {
@@ -707,7 +708,9 @@ The model, `assets/examplemod/models/block/shelf.json`: the bottom shelf facing 
 }
 ```
 
-The books are drawn every frame by a renderer:
+The books are drawn every frame by a renderer. Items can only be drawn through the game's submit collector, so it
+overrides `submit` rather than `render`, with a new `ItemStackRenderState` for each book: what's submitted is drawn
+later in the frame, so one reused state would draw every book as the last.
 
 ```java
 package com.example.examplemod;
@@ -718,24 +721,26 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.item.ItemModelResolver;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.level.Level;
 
 import com.bocha.amalgam.client.PieceRenderer;
 
-/** Client only. */
+/** Client only. Items can only be drawn through the game's submit collector, so this draws in submit, not render. */
 public final class ShelfRenderer implements PieceRenderer<Shelf> {
-	private final ItemRenderer items;
+	private final ItemModelResolver items;
 
-	public ShelfRenderer(ItemRenderer items) {
+	public ShelfRenderer(ItemModelResolver items) {
 		this.items = items;
 	}
 
 	// The pose starts at the corner of the block space. Leave it as you found it.
 	@Override
-	public void render(@Nullable Level level, Shelf shelf, PoseStack poseStack, MultiBufferSource buffers, int packedLight) {
+	public void submit(@Nullable Level level, Shelf shelf, PoseStack poseStack, SubmitNodeCollector collector, MultiBufferSource buffers, int packedLight) {
 		poseStack.pushPose();
 		// Turned the way the model is: about the middle of the block, from facing north.
 		poseStack.translate(0.5F, 0, 0.5F);
@@ -747,7 +752,11 @@ public final class ShelfRenderer implements PieceRenderer<Shelf> {
 			poseStack.pushPose();
 			poseStack.translate((12 - 4 * slot) / 16.0F, (float) (Shelf.bottom(shelf.row()) + 3) / 16, 13.5F / 16);
 			poseStack.scale(0.25F, 0.25F, 0.25F);
-			items.renderStatic(shelf.books().get(slot), ItemDisplayContext.FIXED, packedLight, OverlayTexture.NO_OVERLAY, poseStack, buffers, level, 0);
+			// A new state for each book: what's submitted is only drawn later in the frame, so reusing one would draw every
+			// book as the last.
+			ItemStackRenderState book = new ItemStackRenderState();
+			items.updateForTopItem(book, shelf.books().get(slot), ItemDisplayContext.FIXED, level, null, 0);
+			book.submit(poseStack, collector, packedLight, OverlayTexture.NO_OVERLAY, 0);
 			poseStack.popPose();
 		}
 		poseStack.popPose();
@@ -760,16 +769,16 @@ package com.example.examplemod;
 
 import java.util.List;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import com.bocha.amalgam.client.AmalgamClient;
 
 /** Client only. */
 public final class ShelfClient {
-	/** Call from your mod's constructor, only when {@code FMLEnvironment.dist.isClient()}. */
+	/** Call from your mod's constructor, only when {@code FMLEnvironment.getDist().isClient()}. */
 	public static void register() {
-		AmalgamClient.spotModels(Shelf.class, List.of(ResourceLocation.fromNamespaceAndPath("examplemod", "block/shelf")), null);
-		AmalgamClient.pieceRenderer(Shelf.class, context -> new ShelfRenderer(context.getItemRenderer()));
+		AmalgamClient.spotModels(Shelf.class, List.of(Identifier.fromNamespaceAndPath("examplemod", "block/shelf")), null);
+		AmalgamClient.pieceRenderer(Shelf.class, context -> new ShelfRenderer(context.itemModelResolver()));
 	}
 }
 ```
@@ -780,7 +789,7 @@ plugin itself. Add `"config.jade.plugin_examplemod.shelf": "Shelf Books"` to you
 ```java
 package com.example.examplemod;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -818,8 +827,8 @@ public class ShelfJadePlugin implements IWailaPlugin, IBlockComponentProvider {
 	}
 
 	@Override
-	public ResourceLocation getUid() {
-		return ResourceLocation.fromNamespaceAndPath("examplemod", "shelf");
+	public Identifier getUid() {
+		return Identifier.fromNamespaceAndPath("examplemod", "shelf");
 	}
 }
 ```

@@ -4,12 +4,12 @@ plugins {
 }
 
 version = '0.1.0'
-base.archivesName = "amalgam_lib-1.21.1"
+base.archivesName = "amalgam_lib-26.1.2"
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 neoForge {
-    version = "21.1.266"
+    version = "26.1.2.126"
 
     runs {
         client {
@@ -38,5 +38,5 @@ tasks.withType(JavaCompile).configureEach {
 
 dependencies {
     // Only for the optional Jade plugin (compat/JadePlugin); Jade isn't needed to run the mod.
-    compileOnly files('libs/Jade-1.21.1-NeoForge-15.9.4.jar')
+    compileOnly files('libs/jade-26.1.8+neoforge.jar')
 }

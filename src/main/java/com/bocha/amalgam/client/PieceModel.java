@@ -4,25 +4,23 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
-import net.neoforged.neoforge.client.ChunkRenderTypeSet;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
 
 /**
  * How one kind of amalgam piece is drawn (see {@link AmalgamBakedModel}). Each is handed all the pieces in a space and
  * draws the ones of its own kind, leaving the rest to the others.
+ * <p>
+ * Each quad says which layer it's drawn in itself (its material's layer, from its model), so a model made of parts in
+ * different layers just gives all of them.
  */
 public interface PieceModel {
-	/** The layers the pieces of its kind among these are drawn in. */
-	ChunkRenderTypeSet renderTypes(List<AmalgamPiece> pieces, RandomSource rand);
-
-	/** The quads of the pieces of its kind among these in one layer, or in every layer for a null one. */
-	List<BakedQuad> quads(List<AmalgamPiece> pieces, @Nullable Direction side, RandomSource rand, @Nullable RenderType renderType);
+	/** The quads of the pieces of its kind among these, facing {@code side} (null for those facing no particular side). */
+	List<BakedQuad> quads(List<AmalgamPiece> pieces, @Nullable Direction side, RandomSource rand);
 
 	/**
 	 * The faces the cracks of mining go on, for a piece of its kind: the piece's own outside, not anything seen inside it

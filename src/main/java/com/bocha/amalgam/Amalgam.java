@@ -3,7 +3,7 @@ package com.bocha.amalgam;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
@@ -45,15 +45,16 @@ public final class Amalgam {
 	private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(NAMESPACE);
 	private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, NAMESPACE);
 
-	public static final DeferredBlock<AmalgamBlock> BLOCK = BLOCKS.register("amalgam", AmalgamBlock::new);
+	public static final DeferredBlock<AmalgamBlock> BLOCK = BLOCKS.registerBlock("amalgam", AmalgamBlock::new);
+	// Only ops can set its data (was AmalgamBlockEntity#onlyOpCanSetNbt, now said by the type).
 	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<AmalgamBlockEntity>> BLOCK_ENTITY = BLOCK_ENTITIES.register("amalgam",
-			() -> BlockEntityType.Builder.of(AmalgamBlockEntity::new, BLOCK.get()).build(null));
+			() -> new BlockEntityType<>(AmalgamBlockEntity::new, true, BLOCK.get()));
 
 	private Amalgam() {
 	}
 
-	public static ResourceLocation id(String path) {
-		return ResourceLocation.fromNamespaceAndPath(NAMESPACE, path);
+	public static Identifier id(String path) {
+		return Identifier.fromNamespaceAndPath(NAMESPACE, path);
 	}
 
 	// From the mod's constructor.
@@ -72,6 +73,6 @@ public final class Amalgam {
 
 	/** Server: the sound of a player taking something back by hand, the same as picking an item up off the ground. */
 	public static void playPickUpSound(Level level, Player player) {
-		level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.2F, (level.random.nextFloat() - level.random.nextFloat()) * 1.4F + 2.0F);
+		level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.2F, (level.getRandom().nextFloat() - level.getRandom().nextFloat()) * 1.4F + 2.0F);
 	}
 }

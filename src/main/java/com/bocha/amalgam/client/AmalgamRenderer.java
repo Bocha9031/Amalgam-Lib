@@ -1,11 +1,18 @@
 package com.bocha.amalgam.client;
 
+import javax.annotation.Nullable;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.phys.Vec3;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
 import com.bocha.amalgam.AmalgamBlockEntity;
@@ -15,27 +22,43 @@ import com.bocha.amalgam.AmalgamBlockEntity;
  * cracks on a piece being mined (see {@link PieceCracks}). The pieces themselves are baked into the chunk by the block's
  * model (see {@link AmalgamBakedModel}).
  */
-public class AmalgamRenderer implements BlockEntityRenderer<AmalgamBlockEntity> {
+public class AmalgamRenderer implements BlockEntityRenderer<AmalgamBlockEntity, AmalgamRenderer.State> {
+	/** What's drawn this frame: the space itself, read while drawing like before. */
+	public static class State extends BlockEntityRenderState {
+		@Nullable
+		AmalgamBlockEntity space;
+	}
+
 	public AmalgamRenderer(BlockEntityRendererProvider.Context context) {
 		AmalgamClient.makeRenderers(context);
 	}
 
 	@Override
-	public void render(AmalgamBlockEntity space, float partialTick, PoseStack poseStack, MultiBufferSource buffers, int packedLight, int packedOverlay) {
+	public State createRenderState() {
+		return new State();
+	}
+
+	@Override
+	public void extractRenderState(AmalgamBlockEntity space, State state, float partialTicks, Vec3 cameraPosition, @Nullable ModelFeatureRenderer.CrumblingOverlay breakProgress) {
+		BlockEntityRenderer.super.extractRenderState(space, state, partialTicks, cameraPosition, breakProgress);
+		state.space = space;
+	}
+
+	@Override
+	public void submit(State state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState camera) {
+		AmalgamBlockEntity space = state.space;
+		if (space == null)
+			return;
 		int stage = PieceCracks.stage(space.getBlockPos());
-		// While the space is being mined, the game lays its own cracks over whatever is drawn here. The
-		// cracks go on just the piece being mined instead, so this draws without them.
-		MultiBufferSource.BufferSource plain = stage >= 0 ? Minecraft.getInstance().renderBuffers().bufferSource() : null;
+		// Drawn straight into the game's buffers, which are drawn before its cracks are: so the writing and icons go on
+		// first and a mined piece's cracks (see PieceCracks) show over them.
+		MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
 		for (AmalgamPiece piece : space.pieces()) {
 			PieceRenderer<AmalgamPiece> renderer = AmalgamClient.renderer(piece);
 			if (renderer != null)
-				renderer.render(space.getLevel(), piece, poseStack, plain != null ? plain : buffers, packedLight);
+				renderer.submit(space.getLevel(), piece, poseStack, submitNodeCollector, buffers, state.lightCoords);
 		}
-		if (plain != null) {
-			// The cracks don't hide what's behind them, so whatever is drawn after them covers them: the writing and icons
-			// are drawn now, before the cracks, so a mined piece's cracks show over them.
-			plain.endLastBatch();
-			PieceCracks.render(space, stage, poseStack, packedLight);
-		}
+		if (stage >= 0)
+			PieceCracks.render(space, stage, poseStack, state.lightCoords);
 	}
 }

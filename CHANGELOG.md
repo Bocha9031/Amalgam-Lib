@@ -2,4 +2,4 @@
 
 ## 0.1.0
 
-- First release: the amalgam block, split out of Thaumic Decoration.
+- Port to 26.1.2.

@@ -11,7 +11,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.LevelReader;
@@ -35,8 +35,8 @@ import com.bocha.amalgam.AmalgamBlock;
  * @param facing which way its model's front faces, like a block's facing
  * @param sideAlongX whether its grid's "side" places run along x, and "depth" along z, or the other way about
  */
-public record GridPiece(ResourceLocation id, PieceType type, int column, int row, Direction facing, boolean sideAlongX) implements SpotPlaced {
-	public static final ResourceLocation KIND = Amalgam.id("grid");
+public record GridPiece(Identifier id, PieceType type, int column, int row, Direction facing, boolean sideAlongX) implements SpotPlaced {
+	public static final Identifier KIND = Amalgam.id("grid");
 
 	/** Where the held item would go used as {@code context} describes (see {@link AmalgamBlock#aimOrBeside}). */
 	public static Placement placement(BlockPlaceContext context, Holder.Reference<PieceType> definition) {
@@ -52,7 +52,7 @@ public record GridPiece(ResourceLocation id, PieceType type, int column, int row
 		// Across the view of whoever puts it down is x when they look north or south.
 		boolean sideAlongX = !type.directionalGrid() || context.getHorizontalDirection().getAxis() == Direction.Axis.Z;
 		int column = nearest(type.grid().side(), sideAlongX ? x : z), row = nearest(type.grid().depth(), sideAlongX ? z : x);
-		return new Placement(pos, new GridPiece(definition.key().location(), type, column, row, facing, sideAlongX));
+		return new Placement(pos, new GridPiece(definition.key().identifier(), type, column, row, facing, sideAlongX));
 	}
 
 	// For a piece saved without which way its grid lies: as it was then, going by the way it faces.
@@ -79,7 +79,7 @@ public record GridPiece(ResourceLocation id, PieceType type, int column, int row
 	}
 
 	@Override
-	public ResourceLocation kind() {
+	public Identifier kind() {
 		return KIND;
 	}
 
@@ -162,8 +162,8 @@ public record GridPiece(ResourceLocation id, PieceType type, int column, int row
 
 	@Nullable
 	public static GridPiece load(CompoundTag tag, HolderLookup.Provider registries) {
-		ResourceLocation id = ResourceLocation.tryParse(tag.getString("Piece"));
-		Direction facing = Direction.byName(tag.getString("Facing"));
+		Identifier id = Identifier.tryParse(tag.getStringOr("Piece", ""));
+		Direction facing = Direction.byName(tag.getStringOr("Facing", ""));
 		if (id == null || facing == null || facing.getAxis() == Direction.Axis.Y)
 			return null;
 		PieceType type = registries.lookup(PieceType.REGISTRY).flatMap(types -> types.get(ResourceKey.create(PieceType.REGISTRY, id))).map(Holder::value).orElse(null);
@@ -171,9 +171,9 @@ public record GridPiece(ResourceLocation id, PieceType type, int column, int row
 			Amalgam.LOGGER.warn("Dropping an amalgam piece with no definition: {}", id);
 			return null;
 		}
-		int column = tag.getInt("Column"), row = tag.getInt("Row");
+		int column = tag.getIntOr("Column", 0), row = tag.getIntOr("Row", 0);
 		if (column < 0 || column >= type.grid().side().size() || row < 0 || row >= type.grid().depth().size())
 			return null;
-		return new GridPiece(id, type, column, row, facing, tag.contains("SideAlongX") ? tag.getBoolean("SideAlongX") : sideAlongX(type, facing));
+		return new GridPiece(id, type, column, row, facing, tag.contains("SideAlongX") ? tag.getBooleanOr("SideAlongX", false) : sideAlongX(type, facing));
 	}
 }

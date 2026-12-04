@@ -2,41 +2,39 @@ package com.bocha.amalgam.client;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.block.BlockModelShaper;
+import net.minecraft.client.renderer.ShapeRenderer;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.resources.model.ModelBakery;
-import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
-import net.minecraft.world.level.Level;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.ExtractBlockOutlineRenderStateEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
-import net.neoforged.neoforge.client.event.RenderHighlightEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
+import net.neoforged.neoforge.client.model.standalone.SimpleUnbakedStandaloneModel;
+import net.neoforged.neoforge.client.model.standalone.StandaloneModelKey;
 
 import com.bocha.amalgam.Amalgam;
 import com.bocha.amalgam.AmalgamBlock;
@@ -58,22 +56,24 @@ public final class AmalgamClient {
 	public interface Models {
 		/** A model asked for with {@link AmalgamClient#model}, or null if it isn't there. */
 		@Nullable
-		BakedModel get(ResourceLocation model);
+		BlockStateModel get(Identifier model);
 
-		/** The amalgam's block state, which the models' render types can depend on. */
+		/** The amalgam's block state, which the models' parts can depend on. */
 		BlockState state();
 	}
 
-	private static final List<ResourceLocation> MODELS = new CopyOnWriteArrayList<>();
+	private static final List<Identifier> MODELS = new CopyOnWriteArrayList<>();
 	private static final List<Function<Models, PieceModel>> PIECE_MODELS = new CopyOnWriteArrayList<>();
 	private static final Map<Class<?>, Function<BlockEntityRendererProvider.Context, ? extends PieceRenderer<?>>> RENDERER_MAKERS = new HashMap<>();
 	private static volatile Map<Class<?>, PieceRenderer<?>> renderers = Map.of();
+	/** Each piece model loaded on its own, by name, as of the last time models were loaded. */
+	private static volatile Map<Identifier, StandaloneModelKey<BlockStateModel>> standalone = Map.of();
 
 	private AmalgamClient() {
 	}
 
 	/** Has a model loaded, for a piece model to use. */
-	public static void model(ResourceLocation model) {
+	public static void model(Identifier model) {
 		MODELS.add(model);
 	}
 
@@ -88,10 +88,10 @@ public final class AmalgamClient {
 	 *
 	 * @param tint the colour (ARGB) a piece is tinted, or null to draw them as their textures are
 	 */
-	public static <P extends SpotPiece> void spotModels(Class<P> kind, List<ResourceLocation> names, @Nullable ToIntFunction<P> tint) {
+	public static <P extends SpotPiece> void spotModels(Class<P> kind, List<Identifier> names, @Nullable ToIntFunction<P> tint) {
 		names.forEach(AmalgamClient::model);
 		pieceModel(models -> {
-			List<BakedModel> baked = names.stream().map(models::get).filter(Objects::nonNull).toList();
+			List<BlockStateModel> baked = names.stream().map(models::get).filter(Objects::nonNull).toList();
 			return baked.size() == names.size() ? new SpotModels<P>(kind, piece -> baked.get(piece.model()), models.state(), tint, piece -> false) : null;
 		});
 	}
@@ -126,23 +126,31 @@ public final class AmalgamClient {
 
 	// The pieces' models aren't any block state's, so they're loaded on their own.
 	@SubscribeEvent
-	public static void registerModels(ModelEvent.RegisterAdditional event) {
-		for (ResourceLocation model : MODELS)
-			event.register(ModelResourceLocation.standalone(model));
+	public static void registerModels(ModelEvent.RegisterStandalone event) {
+		Set<Identifier> names = new LinkedHashSet<>(MODELS);
 		// Whatever any resource pack has in the folder: which of them are used is up to each world's data.
-		for (ResourceLocation file : Minecraft.getInstance().getResourceManager().listResources("models/" + PIECE_FOLDER, file -> file.getPath().endsWith(".json")).keySet())
-			event.register(ModelResourceLocation.standalone(file.withPath(path -> path.substring("models/".length(), path.length() - ".json".length()))));
+		for (Identifier file : Minecraft.getInstance().getResourceManager().listResources("models/" + PIECE_FOLDER, file -> file.getPath().endsWith(".json")).keySet())
+			names.add(file.withPath(path -> path.substring("models/".length(), path.length() - ".json".length())));
+		Map<Identifier, StandaloneModelKey<BlockStateModel>> keys = new HashMap<>();
+		for (Identifier name : names) {
+			StandaloneModelKey<BlockStateModel> key = new StandaloneModelKey<>(name::toString);
+			event.register(key, SimpleUnbakedStandaloneModel.blockStateModel(name));
+			keys.put(name, key);
+		}
+		standalone = Map.copyOf(keys);
 	}
 
 	// The amalgam's model, from whichever resource pack, draws the pieces in its space with theirs (see AmalgamBakedModel).
 	@SubscribeEvent
 	public static void wrapModels(ModelEvent.ModifyBakingResult event) {
-		Map<ModelResourceLocation, BakedModel> models = event.getModels();
+		ModelBakery.BakingResult result = event.getBakingResult();
+		Map<Identifier, StandaloneModelKey<BlockStateModel>> keys = standalone;
 		BlockState state = Amalgam.BLOCK.get().defaultBlockState();
 		Models access = new Models() {
 			@Override
-			public BakedModel get(ResourceLocation model) {
-				return models.get(ModelResourceLocation.standalone(model));
+			public BlockStateModel get(Identifier model) {
+				StandaloneModelKey<BlockStateModel> key = keys.get(model);
+				return key == null ? null : result.standaloneModels().get(key);
 			}
 
 			@Override
@@ -157,54 +165,47 @@ public final class AmalgamClient {
 				kinds.add(made);
 		}
 		// The pieces defined in data, which know their own models.
-		Map<ResourceLocation, BakedModel> defined = new HashMap<>();
-		models.forEach((location, model) -> {
-			if (location.variant().equals(ModelResourceLocation.STANDALONE_VARIANT) && location.id().getPath().startsWith(PIECE_FOLDER + "/"))
-				defined.put(location.id(), model);
+		Map<Identifier, BlockStateModel> defined = new HashMap<>();
+		keys.forEach((name, key) -> {
+			BlockStateModel model = result.standaloneModels().get(key);
+			if (model != null && name.getPath().startsWith(PIECE_FOLDER + "/"))
+				defined.put(name, model);
 		});
-		BakedModel missing = models.get(ModelBakery.MISSING_MODEL_VARIANT);
+		BlockStateModel missing = result.missingModels().block();
 		kinds.add(new SpotModels<>(GridPiece.class, piece -> defined.getOrDefault(piece.type().model(), missing), state, null, piece -> piece.type().crackOutsideOnly()));
 		// Every state is the same apart from how much light it gives off.
 		for (BlockState each : Amalgam.BLOCK.get().getStateDefinition().getPossibleStates())
-			models.computeIfPresent(BlockModelShaper.stateToModelLocation(each), (location, model) -> new AmalgamBakedModel(model, kinds));
+			result.blockStateModels().computeIfPresent(each, (location, model) -> new AmalgamBakedModel(model, kinds));
 	}
 
 	// Only the piece of an amalgam the cursor is on is outlined, not every one in the space, since that's the one a click or
 	// mining acts on. Drawn the same way and colour as the normal block outline.
 	@SubscribeEvent
-	public static void outlinePart(RenderHighlightEvent.Block event) {
-		Level level = Minecraft.getInstance().level;
-		BlockHitResult target = event.getTarget();
-		BlockPos pos = target.getBlockPos();
-		if (level == null)
+	public static void outlinePart(ExtractBlockOutlineRenderStateEvent event) {
+		BlockPos pos = event.getBlockPos();
+		if (!(event.getBlockState().getBlock() instanceof AmalgamBlock block))
 			return;
-		BlockState state = level.getBlockState(pos);
-		if (!(state.getBlock() instanceof AmalgamBlock block))
-			return;
-		VoxelShape part = block.partShapeAt(level, pos, target.getLocation());
+		VoxelShape part = block.partShapeAt(event.getLevel(), pos, event.getHitResult().getLocation());
 		if (part == null)
 			return;
-		Vec3 camera = event.getCamera().getPosition();
-		VertexConsumer lines = event.getMultiBufferSource().getBuffer(RenderType.lines());
-		PoseStack.Pose pose = event.getPoseStack().last();
-		double x = pos.getX() - camera.x, y = pos.getY() - camera.y, z = pos.getZ() - camera.z;
-		part.forAllEdges((x1, y1, z1, x2, y2, z2) -> {
-			float dx = (float) (x2 - x1), dy = (float) (y2 - y1), dz = (float) (z2 - z1);
-			float length = Mth.sqrt(dx * dx + dy * dy + dz * dz);
-			dx /= length;
-			dy /= length;
-			dz /= length;
-			lines.addVertex(pose, (float) (x1 + x), (float) (y1 + y), (float) (z1 + z)).setColor(0.0F, 0.0F, 0.0F, 0.4F).setNormal(pose, dx, dy, dz);
-			lines.addVertex(pose, (float) (x2 + x), (float) (y2 + y), (float) (z2 + z)).setColor(0.0F, 0.0F, 0.0F, 0.4F).setNormal(pose, dx, dy, dz);
+		float lineWidth = Minecraft.getInstance().gameRenderer.getGameRenderState().windowRenderState.appropriateLineWidth;
+		event.addCustomRenderer((outline, buffers, poseStack, translucentPass, levelState) -> {
+			if (outline.isTranslucent() == translucentPass) {
+				Vec3 camera = levelState.cameraRenderState.pos;
+				double x = pos.getX() - camera.x, y = pos.getY() - camera.y, z = pos.getZ() - camera.z;
+				if (outline.highContrast())
+					ShapeRenderer.renderShape(poseStack, buffers.getBuffer(RenderTypes.secondaryBlockOutline()), part, x, y, z, 0xFF000000, 7.0F);
+				ShapeRenderer.renderShape(poseStack, buffers.getBuffer(RenderTypes.lines()), part, x, y, z, outline.highContrast() ? 0xFF57FFE1 : ARGB.black(102), lineWidth);
+				buffers.endLastBatch();
+			}
+			return true;
 		});
-		event.setCanceled(true);
 	}
 
 	// For the cracks on see-through pieces, which have to go on after what they're on.
 	@SubscribeEvent
-	public static void afterSeeThrough(RenderLevelStageEvent event) {
-		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
-			PieceCracks.drawLater(event.getCamera().getPosition());
+	public static void afterSeeThrough(RenderLevelStageEvent.AfterTranslucentBlocks event) {
+		PieceCracks.drawLater(event.getLevelRenderState().cameraRenderState.pos);
 	}
 
 	/** One piece of an amalgam broke off (by its number among the pieces, still there): its bits fly off it. */

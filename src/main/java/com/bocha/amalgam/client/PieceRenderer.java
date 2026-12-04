@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 
@@ -15,8 +16,17 @@ import com.bocha.amalgam.piece.AmalgamPiece;
  * with {@link AmalgamClient#pieceRenderer}.
  */
 public interface PieceRenderer<P extends AmalgamPiece> {
-	/** Draws it. The pose is at the corner of its space. */
-	void render(@Nullable Level level, P piece, PoseStack poseStack, MultiBufferSource buffers, int packedLight);
+	/** Draws it straight into buffers (text, plain quads). The pose is at the corner of its space. */
+	default void render(@Nullable Level level, P piece, PoseStack poseStack, MultiBufferSource buffers, int packedLight) {
+	}
+
+	/**
+	 * Draws it, with the game's submit collector too, for what can only be drawn through that (items, entity models).
+	 * The pose is at the corner of its space. By default it just draws with {@link #render}.
+	 */
+	default void submit(@Nullable Level level, P piece, PoseStack poseStack, SubmitNodeCollector collector, MultiBufferSource buffers, int packedLight) {
+		render(level, piece, poseStack, buffers, packedLight);
+	}
 
 	/**
 	 * The side of the piece this draws in front of, if any, so the cracks of mining it are drawn over that too, as far out

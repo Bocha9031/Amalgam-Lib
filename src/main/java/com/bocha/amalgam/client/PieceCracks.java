@@ -21,8 +21,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.block.model.BakedQuad;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -30,7 +30,6 @@ import net.minecraft.server.level.BlockDestructionProgress;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.util.ObfuscationReflectionHelper;
-import net.neoforged.neoforge.client.model.IQuadTransformer;
 
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.piece.AmalgamPiece;
@@ -75,7 +74,7 @@ final class PieceCracks {
 		try {
 			return ObfuscationReflectionHelper.findField(LevelRenderer.class, "destructionProgress");
 		} catch (RuntimeException e) {
-			Amalgam.LOGGER.warn("Couldn't find how far blocks are mined; amalgams will show the game's own cracks", e);
+			Amalgam.LOGGER.warn("Couldn't find how far blocks are mined; amalgams won't show any cracks", e);
 			return null;
 		}
 	}
@@ -101,7 +100,7 @@ final class PieceCracks {
 		BlockPos pos = space.getBlockPos();
 		Vec3 point = MinedPart.point(pos);
 		int index = point == null ? -1 : AmalgamBlock.pieceAt(space, point);
-		BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(space.getBlockState());
+		BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(space.getBlockState());
 		if (index < 0 || !(model instanceof AmalgamBakedModel amalgam))
 			return;
 		AmalgamPiece piece = space.piece(index);
@@ -146,7 +145,7 @@ final class PieceCracks {
 			}
 			for (BakedQuad quad : flat) {
 				crackWhole(quad, origin, size, 0.0F, pose, consumer, packedLight);
-				if (quad.getDirection() == front)
+				if (quad.direction() == front)
 					crackWhole(quad, origin, size, renderer.drawnDepth() + 0.0005F, pose, consumer, packedLight);
 			}
 		}
@@ -257,12 +256,9 @@ final class PieceCracks {
 	}
 
 	private static Vector3f[] corners(BakedQuad quad) {
-		int[] vertices = quad.getVertices();
 		Vector3f[] corners = new Vector3f[4];
-		for (int v = 0; v < 4; v++) {
-			int at = v * IQuadTransformer.STRIDE + IQuadTransformer.POSITION;
-			corners[v] = new Vector3f(Float.intBitsToFloat(vertices[at]), Float.intBitsToFloat(vertices[at + 1]), Float.intBitsToFloat(vertices[at + 2]));
-		}
+		for (int v = 0; v < 4; v++)
+			corners[v] = new Vector3f(quad.position(v));
 		return corners;
 	}
 
@@ -275,7 +271,7 @@ final class PieceCracks {
 	 */
 	private record Face(Direction facing, Vector3f origin, Vector3f across, Vector3f down, Vector3f normal, float depth, float left, float right, float top, float bottom) {
 		static Face of(BakedQuad quad, Vector3f origin) {
-			Direction facing = quad.getDirection();
+			Direction facing = quad.direction();
 			Vector3f across, down;
 			if (facing.getAxis() == Direction.Axis.Y) {
 				across = new Vector3f(1.0F, 0.0F, 0.0F);

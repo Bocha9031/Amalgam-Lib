@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.particle.TerrainParticle;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -29,18 +29,27 @@ import com.bocha.amalgam.AmalgamBlockEntity;
 final class AmalgamParticles implements IClientBlockExtensions {
 	/** A bit of a block, in the texture and colour of the piece it came off (a crystal's aspect). */
 	private static final class PieceParticle extends TerrainParticle {
+		private final Layer layer;
+
 		PieceParticle(ClientLevel level, double x, double y, double z, double xSpeed, double ySpeed, double zSpeed, BlockState state, BlockPos pos, AmalgamBakedModel.Bits bits) {
 			super(level, x, y, z, xSpeed, ySpeed, zSpeed, state, pos);
 			setSprite(bits.sprite());
+			// The game goes by the block's own texture, not this one: bits of something see-through are see-through too.
+			layer = Layer.bySprite(bits.sprite());
 			rCol *= (bits.color() >> 16 & 0xFF) / 255.0F;
 			gCol *= (bits.color() >> 8 & 0xFF) / 255.0F;
 			bCol *= (bits.color() & 0xFF) / 255.0F;
+		}
+
+		@Override
+		public Layer getLayer() {
+			return layer;
 		}
 	}
 
 	@Nullable
 	private static AmalgamBakedModel.Bits bits(BlockState state, AmalgamPiece piece) {
-		BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
+		BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
 		return model instanceof AmalgamBakedModel amalgam ? amalgam.bitsOf(piece) : null;
 	}
 
@@ -64,7 +73,7 @@ final class AmalgamParticles implements IClientBlockExtensions {
 			return false;
 		BlockPos pos = hit.getBlockPos();
 		AABB box = piece.shape().bounds().move(pos);
-		RandomSource random = level.random;
+		RandomSource random = level.getRandom();
 		double x = within(random, box.minX, box.maxX), y = within(random, box.minY, box.maxY), z = within(random, box.minZ, box.maxZ);
 		switch (hit.getDirection()) {
 			case DOWN -> y = box.minY - 0.1;

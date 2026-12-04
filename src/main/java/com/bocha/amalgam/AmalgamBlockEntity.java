@@ -8,12 +8,19 @@ import java.util.function.UnaryOperator;
 
 import javax.annotation.Nullable;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.Decoder;
+import com.mojang.serialization.DynamicOps;
+import com.mojang.serialization.Encoder;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -25,8 +32,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.client.model.data.ModelData;
-import net.neoforged.neoforge.client.model.data.ModelProperty;
+import net.minecraft.resources.RegistryOps;
+import net.neoforged.neoforge.common.CommonHooks;
+import net.neoforged.neoforge.model.data.ModelData;
+import net.neoforged.neoforge.model.data.ModelProperty;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
 import com.bocha.amalgam.piece.AmalgamPieces;
@@ -53,7 +62,7 @@ public class AmalgamBlockEntity extends BlockEntity {
 	private VoxelShape collision;
 	/** Client: how the pieces looked when the block's model was last asked to draw them. */
 	private List<Object> modelLooks = List.of();
-	/** Client: the piece last picked, by number (see {@link #picked}), or -1. */
+	/** Server: the piece last picked, by number (see {@link #picked}), or -1. */
 	private int picked = -1;
 
 	public AmalgamBlockEntity(BlockPos pos, BlockState state) {
@@ -147,7 +156,7 @@ public class AmalgamBlockEntity extends BlockEntity {
 	// A space with nothing in it mustn't exist: it can't be seen or aimed at, but is still in the way. Whatever left it
 	// empty, its block's next tick takes it away (not at once, as it may only just have been placed, or be loading).
 	private void removeIfEmpty() {
-		if (pieces.isEmpty() && level != null && !level.isClientSide)
+		if (pieces.isEmpty() && level != null && !level.isClientSide())
 			level.scheduleTick(getBlockPos(), getBlockState().getBlock(), 1);
 	}
 
@@ -165,7 +174,7 @@ public class AmalgamBlockEntity extends BlockEntity {
 		setChanged();
 		if (level == null)
 			return;
-		if (level.isClientSide) {
+		if (level.isClientSide()) {
 			modelChanged();
 			return;
 		}
@@ -204,7 +213,7 @@ public class AmalgamBlockEntity extends BlockEntity {
 	/** Same reach rule as signs: the editor closes, and edits are refused, once the player leaves or walks away. */
 	public boolean playerIsTooFarAwayToEdit(UUID player) {
 		Player editingPlayer = level == null ? null : level.getPlayerByUUID(player);
-		return editingPlayer == null || !editingPlayer.canInteractWithBlock(getBlockPos(), 4.0);
+		return editingPlayer == null || !editingPlayer.isWithinBlockInteractionRange(getBlockPos(), 4.0);
 	}
 
 	/**
@@ -232,23 +241,32 @@ public class AmalgamBlockEntity extends BlockEntity {
 		level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_ALL);
 	}
 
-	// Saving and syncing
+	// Saving and syncing. Saved the same as before: a list of each piece's tag under "Pieces".
+
+	/**
+	 * Saves a piece with the registries being saved with, which only a codec is told. The level's own won't do: an amalgam
+	 * in a chunk still being generated (in a structure) has no level yet.
+	 */
+	private static final Codec<AmalgamPiece> SAVED_PIECE = Codec.of(new Encoder<>() {
+		@Override
+		public <T> DataResult<T> encode(AmalgamPiece piece, DynamicOps<T> ops, T prefix) {
+			HolderLookup.Provider registries = ops instanceof RegistryOps<T> known ? CommonHooks.extractLookupProvider(known) : RegistryAccess.EMPTY;
+			return CompoundTag.CODEC.encode(AmalgamPieces.save(piece, registries), ops, prefix);
+		}
+	}, Decoder.error("Pieces are read by loadAdditional"));
 
 	@Override
-	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-		super.saveAdditional(tag, registries);
-		ListTag list = new ListTag();
-		for (AmalgamPiece piece : pieces)
-			list.add(AmalgamPieces.save(piece, registries));
-		tag.put("Pieces", list);
+	protected void saveAdditional(ValueOutput output) {
+		super.saveAdditional(output);
+		output.store("Pieces", SAVED_PIECE.listOf(), pieces);
 	}
 
 	@Override
-	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-		super.loadAdditional(tag, registries);
+	protected void loadAdditional(ValueInput input) {
+		super.loadAdditional(input);
 		pieces.clear();
-		for (Tag element : tag.getList("Pieces", Tag.TAG_COMPOUND)) {
-			AmalgamPiece piece = AmalgamPieces.load((CompoundTag) element, registries);
+		for (CompoundTag element : input.read("Pieces", CompoundTag.CODEC.listOf()).orElse(List.of())) {
+			AmalgamPiece piece = AmalgamPieces.load(element, input.lookup());
 			if (piece != null)
 				pieces.add(piece);
 			else
@@ -257,6 +275,15 @@ public class AmalgamBlockEntity extends BlockEntity {
 		shape = null;
 		collision = null;
 		removeIfEmpty();
+	}
+
+	// Whatever is still in the space when the block goes, however it goes, lets out what it holds.
+	@Override
+	public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+		super.preRemoveSideEffects(pos, state);
+		if (level != null)
+			for (AmalgamPiece piece : pieces)
+				AmalgamBlock.dropContents(level, pos, AmalgamBlock.contentsOf(piece));
 	}
 
 	private List<Object> looks() {
@@ -286,14 +313,14 @@ public class AmalgamBlockEntity extends BlockEntity {
 	}
 
 	@Override
-	public void onDataPacket(Connection connection, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
-		super.onDataPacket(connection, packet, registries);
+	public void onDataPacket(Connection connection, ValueInput input) {
+		super.onDataPacket(connection, input);
 		dataReceived();
 	}
 
 	@Override
-	public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
-		super.handleUpdateTag(tag, registries);
+	public void handleUpdateTag(ValueInput input) {
+		super.handleUpdateTag(input);
 		dataReceived();
 	}
 
@@ -307,25 +334,20 @@ public class AmalgamBlockEntity extends BlockEntity {
 		return ClientboundBlockEntityDataPacket.create(this);
 	}
 
-	@Override
-	public boolean onlyOpCanSetNbt() {
-		return true;
-	}
-
 	/**
 	 * None of the amalgam's data goes on an item. Ctrl-picking a block in creative copies its block entity data onto the
 	 * picked item, which here is the plain item of the piece under the cursor, so that would load every piece of the
 	 * space onto a label or phial and stop it being put down. Vanilla leaves the data off when this empties the tag.
 	 */
 	@Override
-	@SuppressWarnings("deprecation")
-	public void removeComponentsFromTag(CompoundTag tag) {
-		for (String key : List.copyOf(tag.getAllKeys()))
-			tag.remove(key);
+	public void removeComponentsFromTag(ValueOutput output) {
+		output.discard("Pieces");
+		output.discard("NeoForgeData");
+		output.discard(ATTACHMENTS_NBT_KEY);
 	}
 
 	/**
-	 * Client: which piece was just picked (see AmalgamBlock#getCloneItemStack). Ctrl-picking in creative then asks this
+	 * Server: which piece was just picked (see AmalgamBlock#getCloneItemStack). Ctrl-picking in creative then asks this
 	 * block entity for components to add to the picked item ({@link #collectImplicitComponents}), and only that piece's
 	 * own data goes on it.
 	 */

@@ -14,7 +14,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -55,9 +55,9 @@ import net.minecraft.world.level.block.SoundType;
  * Models go in {@code assets/<namespace>/models/amalgam/}: everything there is loaded, as clients load models before
  * they know any world's data.
  */
-public record PieceType(Item item, ResourceLocation model, Grid grid, List<List<Double>> boxes, boolean facesPlayer, Block sound, float hardness, float light,
+public record PieceType(Item item, Identifier model, Grid grid, List<List<Double>> boxes, boolean facesPlayer, Block sound, float hardness, float light,
 		List<Item> alsoTakenOffBy, boolean crackOutsideOnly, boolean crouchOnly, boolean directionalGrid, float crackSize) {
-	public static final ResourceKey<Registry<PieceType>> REGISTRY = ResourceKey.createRegistryKey(ResourceLocation.fromNamespaceAndPath(Amalgam.NAMESPACE, "amalgam_piece"));
+	public static final ResourceKey<Registry<PieceType>> REGISTRY = ResourceKey.createRegistryKey(Identifier.fromNamespaceAndPath(Amalgam.NAMESPACE, "amalgam_piece"));
 
 	/** Where the middle of a piece can be: across the placer's view, and going away from them. */
 	public record Grid(List<Double> side, List<Double> depth) {
@@ -84,7 +84,7 @@ public record PieceType(Item item, ResourceLocation model, Grid grid, List<List<
 
 	public static final Codec<PieceType> CODEC = RecordCodecBuilder.create(type -> type.group(
 			BuiltInRegistries.ITEM.byNameCodec().fieldOf("item").forGetter(PieceType::item),
-			ResourceLocation.CODEC.fieldOf("model").forGetter(PieceType::model),
+			Identifier.CODEC.fieldOf("model").forGetter(PieceType::model),
 			Grid.CODEC.fieldOf("grid").forGetter(PieceType::grid),
 			BOX.listOf().validate(boxes -> boxes.isEmpty() ? DataResult.error(() -> "a piece needs a box") : DataResult.success(boxes)).fieldOf("boxes").forGetter(PieceType::boxes),
 			Codec.BOOL.optionalFieldOf("faces_player", true).forGetter(PieceType::facesPlayer),

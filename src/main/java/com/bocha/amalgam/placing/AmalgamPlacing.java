@@ -16,10 +16,12 @@ import com.google.common.collect.Lists;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -127,10 +129,13 @@ public final class AmalgamPlacing {
 		// Asked before placing, which can change what the answer is about.
 		boolean unheard = UNHEARD.stream().anyMatch(use -> use.test(context));
 		InteractionResult result = place(context, placed);
-		if (unheard && !level.isClientSide && result.consumesAction() && context.getPlayer() != null) {
+		if (unheard && !level.isClientSide() && result.consumesAction() && context.getPlayer() != null) {
 			BlockPos at = new BlockPlaceContext(context).getClickedPos();
 			SoundType sound = defined != null ? defined.soundType() : level.getBlockState(at).getSoundType(level, at, context.getPlayer());
-			context.getPlayer().playNotifySound(sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1.0F) / 2.0F, sound.getPitch() * 0.8F);
+			// To that player alone (what Player#playNotifySound did).
+			if (context.getPlayer() instanceof ServerPlayer serverPlayer)
+				serverPlayer.connection.send(new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound.getPlaceSound()), SoundSource.BLOCKS, serverPlayer.getX(),
+						serverPlayer.getY(), serverPlayer.getZ(), (sound.getVolume() + 1.0F) / 2.0F, sound.getPitch() * 0.8F, level.getRandom().nextLong()));
 		}
 		// A failed placement returns FAIL, like a vanilla block item, so clicking a block never falls through to the
 		// item's use-in-air (reading a book). Crouching with an item that only places while crouching never uses it on a
@@ -138,7 +143,7 @@ public final class AmalgamPlacing {
 		if (placed.crouchOnly() && result == InteractionResult.PASS)
 			result = InteractionResult.FAIL;
 		if (result != InteractionResult.PASS)
-			event.cancelWithResult(toItemResult(result));
+			event.cancelWithResult(result);
 	}
 
 	/**
@@ -154,7 +159,7 @@ public final class AmalgamPlacing {
 		// What's placed gives back a plain item, so only plain items can be placed, unless they said otherwise.
 		if (!stack.isComponentsPatchEmpty() && !placed.alsoAccepts().test(stack))
 			return InteractionResult.FAIL;
-		if (level.isClientSide)
+		if (level.isClientSide())
 			return placed.placer().place(new BlockPlaceContext(context));
 
 		Item item = stack.getItem();
@@ -204,16 +209,5 @@ public final class AmalgamPlacing {
 		if (player != null)
 			player.awardStat(Stats.ITEM_USED.get(item));
 		return result;
-	}
-
-	@Nullable
-	private static ItemInteractionResult toItemResult(InteractionResult result) {
-		return switch (result) {
-			case SUCCESS, SUCCESS_NO_ITEM_USED -> ItemInteractionResult.SUCCESS;
-			case CONSUME -> ItemInteractionResult.CONSUME;
-			case CONSUME_PARTIAL -> ItemInteractionResult.CONSUME_PARTIAL;
-			case PASS -> ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-			case FAIL -> ItemInteractionResult.FAIL;
-		};
 	}
 }
