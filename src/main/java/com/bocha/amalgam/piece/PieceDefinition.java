@@ -31,7 +31,7 @@ import net.minecraft.world.level.block.SoundType;
  *   "item": "minecraft:flint",                      what places it, and what it's given back as
  *   "model": "mymod:amalgam/flint",
  *   "grid": "3x3",                                  or "2x2", "4x4", or {"side": [4, 8, 12], "depth": [3, 8, 13]}
- *   "boxes": [[6, 0, 6, 10, 4, 10]],                its hitbox; the first box is what it stands on
+ *   "boxes": [[6, 0, 6, 10, 4, 10]],                its hitbox; it stands on its lowest boxes, all that start as low
  *   "directional_grid": true,                       optional (true): "side" and "depth" are as whoever places it sees
  *                                                   them, or always west to east and north to south
  *   "sound": "minecraft:glass",                     optional: the block whose sounds it makes (stone)
@@ -47,8 +47,9 @@ import net.minecraft.world.level.block.SoundType;
  *   "directions": 4,                                optional (4): how many ways its front can face whoever places it,
  *                                                   1, 4, 8 or 16 (always north, or a quarter, an eighth or a
  *                                                   sixteenth of a turn apart); its boxes turn with its model
- *   "needs_support": true                           optional (true): it needs the top of the block below under its
- *                                                   first box, and falls off without it; false keeps it up regardless
+ *   "needs_support": true                           optional (true): it needs the top of the block below under any
+ *                                                   of its lowest boxes, and falls off without it; false keeps it up
+ *                                                   regardless
  * }
  * </pre>
  *

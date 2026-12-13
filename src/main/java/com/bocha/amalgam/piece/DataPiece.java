@@ -138,10 +138,21 @@ public record DataPiece(Holder<PieceDefinition> definition, int column, int row,
 		return shape();
 	}
 
-	// It stands on its first box, unless it needs no support.
+	// It stands on its lowest boxes, any one of them over the block below holding it up, unless it needs no support.
 	@Override
 	public boolean isSupported(LevelReader level, BlockPos pos) {
-		return !definition.value().needsSupport() || standsOnBlockBelow(level, pos, box(definition.value().boxes().get(0)));
+		return !definition.value().needsSupport() || standsOnBlockBelow(level, pos, feet());
+	}
+
+	// Every box that starts as low as its lowest one.
+	private VoxelShape feet() {
+		List<List<Double>> boxes = definition.value().boxes();
+		double bottom = boxes.stream().mapToDouble(box -> box.get(1)).min().orElseThrow();
+		VoxelShape feet = Shapes.empty();
+		for (List<Double> box : boxes)
+			if (box.get(1) == bottom)
+				feet = Shapes.or(feet, box(box));
+		return feet;
 	}
 
 	@Override

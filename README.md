@@ -44,9 +44,9 @@ Definitions are read when a world loads, not by `/reload`. If several definition
 | `item` | yes | | The item that places the piece, and what it's given back as. |
 | `model` | yes | | The model it's drawn with, e.g. `mymod:amalgam/flint`. |
 | `grid` | yes | | Where in the block it can stand (see below). |
-| `boxes` | yes | | Its hitbox: a list of `[x1, y1, z1, x2, y2, z2]`, each from lower to higher. The first box is what it stands on. |
+| `boxes` | yes | | Its hitbox: a list of `[x1, y1, z1, x2, y2, z2]`, each from lower to higher. It stands on its lowest boxes: every box whose `y1` is the lowest. |
 | `directions` | no | `4` | How many ways it can turn to face whoever places it: `1` (always north), `4`, `8` or `16`, a quarter, an eighth or a sixteenth of a turn apart. Its boxes turn with its model. |
-| `needs_support` | no | `true` | Whether it needs the top of the block below under its first box, and falls off without it. If `false`, it stays up whatever is under it. |
+| `needs_support` | no | `true` | Whether it needs the top of the block below under any of its lowest boxes, and falls off without it. If `false`, it stays up whatever is under it. |
 | `directional_grid` | no | `true` | `side` and `depth` follow the placer's view. If `false`, `side` always runs west to east and `depth` north to south. |
 | `sound` | no | `minecraft:stone` | A block whose sounds the piece makes. |
 | `hardness` | no | `0.3` | How long it takes to mine, like a block's hardness (0 to 100). |

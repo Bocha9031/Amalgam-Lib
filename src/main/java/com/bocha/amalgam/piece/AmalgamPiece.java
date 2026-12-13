@@ -16,6 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -75,7 +76,8 @@ public interface AmalgamPiece {
 
 	/**
 	 * Whether the top of the block below is under some of this part of it, as it's turned: {@code base} is in its own
-	 * space, before its turn (its bottom box, say), and only how far it reaches across counts. What a piece standing on the
+	 * space, before its turn (its bottom boxes, say). Only its outline seen from above counts, not how high it is: any of
+	 * its boxes over the top of the block below holds it up, and a gap between them doesn't. What a piece standing on the
 	 * floor needs for {@link #isSupported}, like a torch or a flower pot.
 	 */
 	default boolean standsOnBlockBelow(LevelReader level, BlockPos pos, VoxelShape base) {
@@ -83,8 +85,10 @@ public interface AmalgamPiece {
 			return false;
 		BlockPos below = pos.below();
 		VoxelShape top = level.getBlockState(below).getBlockSupportShape(level, below).getFaceShape(Direction.UP);
-		VoxelShape under = Turning.of(this).turn(Shapes.create(base.bounds().setMinY(0.0).setMaxY(1.0)));
-		return Shapes.joinIsNotEmpty(top, under, BooleanOp.AND);
+		VoxelShape outline = Shapes.empty();
+		for (AABB box : base.toAabbs())
+			outline = Shapes.or(outline, Shapes.create(box.setMinY(0.0).setMaxY(1.0)));
+		return Shapes.joinIsNotEmpty(top, Turning.of(this).turn(outline), BooleanOp.AND);
 	}
 
 	/** The side of its space it holds on to or stands on, where a change can make it fall off. */
