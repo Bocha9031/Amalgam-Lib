@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
@@ -23,12 +22,10 @@ import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -42,8 +39,9 @@ import com.bocha.amalgam.Amalgam;
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.AmalgamBlockEntity;
 import com.bocha.amalgam.piece.AmalgamPiece;
-import com.bocha.amalgam.piece.GridPiece;
-import com.bocha.amalgam.piece.SpotPiece;
+import com.bocha.amalgam.piece.DataPiece;
+import com.bocha.amalgam.piece.ModelPiece;
+import com.bocha.amalgam.piece.Turning;
 
 /**
  * The amalgam on the client, and where mods say how their pieces are drawn. Say it from the mod's constructor: models are
@@ -51,7 +49,7 @@ import com.bocha.amalgam.piece.SpotPiece;
  */
 @EventBusSubscriber(modid = Amalgam.NAMESPACE, value = Dist.CLIENT)
 public final class AmalgamClient {
-	/** The folder of the models of pieces defined in data (see PieceType): every model in it is loaded. */
+	/** The folder of the models of pieces defined in data (see PieceDefinition): every model in it is loaded. */
 	private static final String PIECE_FOLDER = "amalgam";
 
 	/** The baked models a piece model is made from. */
@@ -83,16 +81,28 @@ public final class AmalgamClient {
 	}
 
 	/**
-	 * Draws a kind of piece standing on spots by copying one of these models of it, in the middle of the block and facing
-	 * north, turned and moved to each piece (see {@link SpotPiece#model}).
+	 * Draws a kind of piece written in code by copying the one of these models each piece names (see
+	 * {@link ModelPiece#model}), in the middle of the block and facing north, turned and moved to each piece. If any of
+	 * them isn't there, the kind isn't drawn.
 	 *
 	 * @param tint the colour (ARGB) a piece is tinted, or null to draw them as their textures are
 	 */
-	public static <P extends SpotPiece> void spotModels(Class<P> kind, List<ResourceLocation> names, @Nullable ToIntFunction<P> tint) {
+	public static <P extends ModelPiece> void spotModels(Class<P> kind, List<ResourceLocation> names, @Nullable ToIntFunction<P> tint) {
 		names.forEach(AmalgamClient::model);
 		pieceModel(models -> {
-			List<BakedModel> baked = names.stream().map(models::get).filter(Objects::nonNull).toList();
-			return baked.size() == names.size() ? new SpotModels<P>(kind, piece -> baked.get(piece.model()), models.state(), tint, piece -> false) : null;
+			Map<ResourceLocation, BakedModel> baked = new HashMap<>();
+			for (ResourceLocation name : names) {
+				BakedModel model = models.get(name);
+				if (model == null)
+					return null;
+				baked.put(name, model);
+			}
+			return new SpotModels<P>(kind, piece -> {
+				BakedModel model = baked.get(piece.model());
+				if (model == null)
+					throw new IllegalStateException(kind.getSimpleName() + " is drawn with " + piece.model() + ", which isn't one of the models its kind named");
+				return model;
+			}, models.state(), tint, piece -> false);
 		});
 	}
 
@@ -163,39 +173,36 @@ public final class AmalgamClient {
 				defined.put(location.id(), model);
 		});
 		BakedModel missing = models.get(ModelBakery.MISSING_MODEL_VARIANT);
-		kinds.add(new SpotModels<>(GridPiece.class, piece -> defined.getOrDefault(piece.type().model(), missing), state, null, piece -> piece.type().crackOutsideOnly()));
+		kinds.add(new SpotModels<>(DataPiece.class, piece -> defined.getOrDefault(piece.model(), missing), state, null, piece -> piece.definition().value().crackOutsideOnly()));
 		// Every state is the same apart from how much light it gives off.
 		for (BlockState each : Amalgam.BLOCK.get().getStateDefinition().getPossibleStates())
 			models.computeIfPresent(BlockModelShaper.stateToModelLocation(each), (location, model) -> new AmalgamBakedModel(model, kinds));
 	}
 
 	// Only the piece of an amalgam the cursor is on is outlined, not every one in the space, since that's the one a click or
-	// mining acts on. Drawn the same way and colour as the normal block outline.
+	// mining acts on. Drawn the same way and colour as the normal block outline. A turned piece's outline is its unturned
+	// hitbox's, with every edge turned: exactly the turned boxes, not the game's nearest hitbox to them (see Turning).
 	@SubscribeEvent
 	public static void outlinePart(RenderHighlightEvent.Block event) {
 		Level level = Minecraft.getInstance().level;
 		BlockHitResult target = event.getTarget();
 		BlockPos pos = target.getBlockPos();
-		if (level == null)
+		if (level == null || !(level.getBlockState(pos).getBlock() instanceof AmalgamBlock) || !(level.getBlockEntity(pos) instanceof AmalgamBlockEntity space))
 			return;
-		BlockState state = level.getBlockState(pos);
-		if (!(state.getBlock() instanceof AmalgamBlock block))
+		int index = AmalgamBlock.pieceAt(space, target.getLocation());
+		if (index < 0)
 			return;
-		VoxelShape part = block.partShapeAt(level, pos, target.getLocation());
-		if (part == null)
-			return;
+		AmalgamPiece piece = space.piece(index);
+		Turning turning = Turning.of(piece);
 		Vec3 camera = event.getCamera().getPosition();
 		VertexConsumer lines = event.getMultiBufferSource().getBuffer(RenderType.lines());
 		PoseStack.Pose pose = event.getPoseStack().last();
-		double x = pos.getX() - camera.x, y = pos.getY() - camera.y, z = pos.getZ() - camera.z;
-		part.forAllEdges((x1, y1, z1, x2, y2, z2) -> {
-			float dx = (float) (x2 - x1), dy = (float) (y2 - y1), dz = (float) (z2 - z1);
-			float length = Mth.sqrt(dx * dx + dy * dy + dz * dz);
-			dx /= length;
-			dy /= length;
-			dz /= length;
-			lines.addVertex(pose, (float) (x1 + x), (float) (y1 + y), (float) (z1 + z)).setColor(0.0F, 0.0F, 0.0F, 0.4F).setNormal(pose, dx, dy, dz);
-			lines.addVertex(pose, (float) (x2 + x), (float) (y2 + y), (float) (z2 + z)).setColor(0.0F, 0.0F, 0.0F, 0.4F).setNormal(pose, dx, dy, dz);
+		Vec3 corner = Vec3.atLowerCornerOf(pos).subtract(camera);
+		piece.shape().forAllEdges((x1, y1, z1, x2, y2, z2) -> {
+			Vec3 from = turning.turn(new Vec3(x1, y1, z1)).add(corner), to = turning.turn(new Vec3(x2, y2, z2)).add(corner);
+			Vec3 along = to.subtract(from).normalize();
+			lines.addVertex(pose, (float) from.x, (float) from.y, (float) from.z).setColor(0.0F, 0.0F, 0.0F, 0.4F).setNormal(pose, (float) along.x, (float) along.y, (float) along.z);
+			lines.addVertex(pose, (float) to.x, (float) to.y, (float) to.z).setColor(0.0F, 0.0F, 0.0F, 0.4F).setNormal(pose, (float) along.x, (float) along.y, (float) along.z);
 		});
 		event.setCanceled(true);
 	}

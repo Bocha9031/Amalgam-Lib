@@ -21,7 +21,10 @@ public interface PieceModel {
 	/** The layers the pieces of its kind among these are drawn in. */
 	ChunkRenderTypeSet renderTypes(List<AmalgamPiece> pieces, RandomSource rand);
 
-	/** The quads of the pieces of its kind among these in one layer, or in every layer for a null one. */
+	/**
+	 * The quads of the pieces of its kind among these in one layer, or in every layer for a null one, each piece as it is
+	 * before its turn (see {@link AmalgamPiece#turn}): a turned piece is handed over alone, and its quads turned for it.
+	 */
 	List<BakedQuad> quads(List<AmalgamPiece> pieces, @Nullable Direction side, RandomSource rand, @Nullable RenderType renderType);
 
 	/**

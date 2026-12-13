@@ -21,7 +21,7 @@ import net.minecraft.world.level.block.SoundType;
 
 
 /**
- * A kind of plain decoration an amalgam holds, defined in data rather than code (see {@link GridPiece}): something with a
+ * A kind of plain decoration an amalgam holds, defined in data rather than code (see {@link DataPiece}): something with a
  * model that stands on the floor and does nothing but be there. Each is a file at
  * {@code data/<namespace>/amalgam_lib/amalgam_piece/<name>.json}, read when a world loads (not by /reload) and
  * sent to clients:
@@ -32,19 +32,23 @@ import net.minecraft.world.level.block.SoundType;
  *   "model": "mymod:amalgam/flint",
  *   "grid": "3x3",                                  or "2x2", "4x4", or {"side": [4, 8, 12], "depth": [3, 8, 13]}
  *   "boxes": [[6, 0, 6, 10, 4, 10]],                its hitbox; the first box is what it stands on
- *   "faces_player": true,                           optional (true): the model's front faces whoever places it, or
- *                                                   always north
  *   "directional_grid": true,                       optional (true): "side" and "depth" are as whoever places it sees
  *                                                   them, or always west to east and north to south
  *   "sound": "minecraft:glass",                     optional: the block whose sounds it makes (stone)
  *   "hardness": 0.3,                                optional (0.3)
- *   "light": 0,                                     optional: light levels it adds (0)
+ *   "light": 0,                                     optional (0): the light level it gives off; a space gives off
+ *                                                   its brightest piece's
  *   "also_taken_off_by": [],                        optional: other items that take it off while crouching
  *   "crack_outside_only": false,                    optional: mining cracks skip what's inside the model
  *   "crouch_only": false,                           optional: only placed while crouching, for items with a use of
  *                                                   their own on blocks, which they keep otherwise
- *   "crack_size": 1                                 optional (1): how big mining cracks are on it, 1 being the game's
+ *   "crack_size": 1,                                optional (1): how big mining cracks are on it, 1 being the game's
  *                                                   own size and 0.5 half that (see AmalgamPiece#crackSize)
+ *   "directions": 4,                                optional (4): how many ways its front can face whoever places it,
+ *                                                   1, 4, 8 or 16 (always north, or a quarter, an eighth or a
+ *                                                   sixteenth of a turn apart); its boxes turn with its model
+ *   "needs_support": true                           optional (true): it needs the top of the block below under its
+ *                                                   first box, and falls off without it; false keeps it up regardless
  * }
  * </pre>
  *
@@ -55,9 +59,9 @@ import net.minecraft.world.level.block.SoundType;
  * Models go in {@code assets/<namespace>/models/amalgam/}: everything there is loaded, as clients load models before
  * they know any world's data.
  */
-public record PieceType(Item item, ResourceLocation model, Grid grid, List<List<Double>> boxes, boolean facesPlayer, Block sound, float hardness, float light,
-		List<Item> alsoTakenOffBy, boolean crackOutsideOnly, boolean crouchOnly, boolean directionalGrid, float crackSize) {
-	public static final ResourceKey<Registry<PieceType>> REGISTRY = ResourceKey.createRegistryKey(ResourceLocation.fromNamespaceAndPath(Amalgam.NAMESPACE, "amalgam_piece"));
+public record PieceDefinition(Item item, ResourceLocation model, Grid grid, List<List<Double>> boxes, Block sound, float hardness, int light,
+		List<Item> alsoTakenOffBy, boolean crackOutsideOnly, boolean crouchOnly, boolean directionalGrid, float crackSize, int directions, boolean needsSupport) {
+	public static final ResourceKey<Registry<PieceDefinition>> REGISTRY = ResourceKey.createRegistryKey(ResourceLocation.fromNamespaceAndPath(Amalgam.NAMESPACE, "amalgam_piece"));
 
 	/** Where the middle of a piece can be: across the placer's view, and going away from them. */
 	public record Grid(List<Double> side, List<Double> depth) {
@@ -81,24 +85,27 @@ public record PieceType(Item item, ResourceLocation model, Grid grid, List<List<
 
 	private static final Codec<List<Double>> BOX = Codec.DOUBLE.listOf().validate(box -> box.size() == 6 && box.get(0) < box.get(3) && box.get(1) < box.get(4) && box.get(2) < box.get(5)
 			? DataResult.success(box) : DataResult.error(() -> "a box is [x1, y1, z1, x2, y2, z2], each from lower to higher: " + box));
+	private static final Codec<Integer> DIRECTIONS = Codec.INT.validate(directions -> directions == 1 || directions == 4 || directions == 8 || directions == 16
+			? DataResult.success(directions) : DataResult.error(() -> "directions is 1, 4, 8 or 16: " + directions));
 
-	public static final Codec<PieceType> CODEC = RecordCodecBuilder.create(type -> type.group(
-			BuiltInRegistries.ITEM.byNameCodec().fieldOf("item").forGetter(PieceType::item),
-			ResourceLocation.CODEC.fieldOf("model").forGetter(PieceType::model),
-			Grid.CODEC.fieldOf("grid").forGetter(PieceType::grid),
-			BOX.listOf().validate(boxes -> boxes.isEmpty() ? DataResult.error(() -> "a piece needs a box") : DataResult.success(boxes)).fieldOf("boxes").forGetter(PieceType::boxes),
-			Codec.BOOL.optionalFieldOf("faces_player", true).forGetter(PieceType::facesPlayer),
-			BuiltInRegistries.BLOCK.byNameCodec().optionalFieldOf("sound", net.minecraft.world.level.block.Blocks.STONE).forGetter(PieceType::sound),
-			Codec.floatRange(0, 100).optionalFieldOf("hardness", 0.3F).forGetter(PieceType::hardness),
-			Codec.floatRange(0, 15).optionalFieldOf("light", 0.0F).forGetter(PieceType::light),
-			BuiltInRegistries.ITEM.byNameCodec().listOf().optionalFieldOf("also_taken_off_by", List.of()).forGetter(PieceType::alsoTakenOffBy),
-			Codec.BOOL.optionalFieldOf("crack_outside_only", false).forGetter(PieceType::crackOutsideOnly),
-			Codec.BOOL.optionalFieldOf("crouch_only", false).forGetter(PieceType::crouchOnly),
-			Codec.BOOL.optionalFieldOf("directional_grid", true).forGetter(PieceType::directionalGrid),
-			Codec.floatRange(0.0625F, 4).optionalFieldOf("crack_size", 1.0F).forGetter(PieceType::crackSize)).apply(type, PieceType::new));
+	public static final Codec<PieceDefinition> CODEC = RecordCodecBuilder.create(type -> type.group(
+			BuiltInRegistries.ITEM.byNameCodec().fieldOf("item").forGetter(PieceDefinition::item),
+			ResourceLocation.CODEC.fieldOf("model").forGetter(PieceDefinition::model),
+			Grid.CODEC.fieldOf("grid").forGetter(PieceDefinition::grid),
+			BOX.listOf().validate(boxes -> boxes.isEmpty() ? DataResult.error(() -> "a piece needs a box") : DataResult.success(boxes)).fieldOf("boxes").forGetter(PieceDefinition::boxes),
+			BuiltInRegistries.BLOCK.byNameCodec().optionalFieldOf("sound", net.minecraft.world.level.block.Blocks.STONE).forGetter(PieceDefinition::sound),
+			Codec.floatRange(0, 100).optionalFieldOf("hardness", 0.3F).forGetter(PieceDefinition::hardness),
+			Codec.intRange(0, 15).optionalFieldOf("light", 0).forGetter(PieceDefinition::light),
+			BuiltInRegistries.ITEM.byNameCodec().listOf().optionalFieldOf("also_taken_off_by", List.of()).forGetter(PieceDefinition::alsoTakenOffBy),
+			Codec.BOOL.optionalFieldOf("crack_outside_only", false).forGetter(PieceDefinition::crackOutsideOnly),
+			Codec.BOOL.optionalFieldOf("crouch_only", false).forGetter(PieceDefinition::crouchOnly),
+			Codec.BOOL.optionalFieldOf("directional_grid", true).forGetter(PieceDefinition::directionalGrid),
+			Codec.floatRange(0.0625F, 4).optionalFieldOf("crack_size", 1.0F).forGetter(PieceDefinition::crackSize),
+			DIRECTIONS.optionalFieldOf("directions", 4).forGetter(PieceDefinition::directions),
+			Codec.BOOL.optionalFieldOf("needs_support", true).forGetter(PieceDefinition::needsSupport)).apply(type, PieceDefinition::new));
 
 	/** The definition this item places, if any: the first, if several name it. */
-	public static Optional<Holder.Reference<PieceType>> forItem(HolderLookup.Provider registries, Item item) {
+	public static Optional<Holder.Reference<PieceDefinition>> forItem(HolderLookup.Provider registries, Item item) {
 		return registries.lookup(REGISTRY).flatMap(types -> types.listElements().filter(type -> type.value().item() == item).findFirst());
 	}
 

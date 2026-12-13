@@ -1,6 +1,7 @@
 package com.bocha.amalgam.client;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,6 +27,7 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.piece.AmalgamPiece;
+import com.bocha.amalgam.piece.Turning;
 import com.bocha.amalgam.AmalgamBlockEntity;
 
 /**
@@ -35,6 +37,8 @@ import com.bocha.amalgam.AmalgamBlockEntity;
  */
 final class AmalgamBakedModel extends BakedModelWrapper<BakedModel> {
 	private final List<PieceModel> kinds;
+	/** The quads of each look of turned piece, by kind and layer (null for every layer), worked out once (see turned). */
+	private final Map<List<Object>, List<BakedQuad>> turnedQuads = new ConcurrentHashMap<>();
 	/** Each look's bits (see bitsOf), empty for a look nothing draws. */
 	private final Map<Object, Optional<Bits>> particles = new ConcurrentHashMap<>();
 
@@ -69,10 +73,35 @@ final class AmalgamBakedModel extends BakedModelWrapper<BakedModel> {
 			if (pos != null && PieceCracks.stage(pos) >= 0)
 				return List.of();
 		}
+		List<AmalgamPiece> still = new ArrayList<>(pieces.size()), turned = new ArrayList<>();
+		for (AmalgamPiece piece : pieces)
+			(Turning.of(piece).isNone() ? still : turned).add(piece);
 		List<BakedQuad> all = new ArrayList<>();
-		for (PieceModel kind : kinds)
-			all.addAll(kind.quads(pieces, side, rand, renderType));
+		for (int kind = 0; kind < kinds.size(); kind++) {
+			if (!still.isEmpty())
+				all.addAll(kinds.get(kind).quads(still, side, rand, renderType));
+			// A turned piece could face any way, so none of its faces are culled: they're all unsided.
+			if (side == null)
+				for (AmalgamPiece piece : turned)
+					all.addAll(turned(kind, piece, renderType));
+		}
 		return all;
+	}
+
+	/**
+	 * One turned piece's quads from one kind's model (none if it's another kind), every side of them, in one layer (or
+	 * every layer for a null one), turned about its pivot: drawn by itself, then turned, so any kind's model can be.
+	 */
+	private List<BakedQuad> turned(int kind, AmalgamPiece piece, @Nullable RenderType renderType) {
+		return turnedQuads.computeIfAbsent(Arrays.asList(kind, piece.look(), renderType), key -> {
+			PieceModel model = kinds.get(kind);
+			List<AmalgamPiece> one = List.of(piece);
+			RandomSource rand = RandomSource.create(42L);
+			List<BakedQuad> quads = new ArrayList<>(model.quads(one, null, rand, renderType));
+			for (Direction side : Direction.values())
+				quads.addAll(model.quads(one, side, rand, renderType));
+			return quads.isEmpty() ? List.of() : List.copyOf(TurnedQuads.turn(quads, Turning.of(piece)));
+		});
 	}
 
 	/**
@@ -82,13 +111,14 @@ final class AmalgamBakedModel extends BakedModelWrapper<BakedModel> {
 	record Cracked(List<BakedQuad> faces, boolean spreads, boolean seeThrough) {
 	}
 
-	/** Where the cracks of mining a piece go, or null if no model draws it. */
+	/** Where the cracks of mining a piece go, turned with it, or null if no model draws it. */
 	@Nullable
 	Cracked cracked(AmalgamPiece piece) {
 		for (PieceModel kind : kinds) {
 			List<BakedQuad> faces = kind.crackedFaces(piece);
 			if (!faces.isEmpty())
-				return new Cracked(faces, kind.crackSpreads(piece), kind.renderTypes(List.of(piece), RandomSource.create(42L)).contains(RenderType.translucent()));
+				return new Cracked(TurnedQuads.turn(faces, Turning.of(piece)), kind.crackSpreads(piece),
+						kind.renderTypes(List.of(piece), RandomSource.create(42L)).contains(RenderType.translucent()));
 		}
 		return null;
 	}

@@ -1,20 +1,26 @@
 package com.bocha.amalgam.piece;
 
-import net.minecraft.resources.ResourceLocation;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BiFunction;
 
-import javax.annotation.Nullable;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.MapCodec;
 
-import net.minecraft.core.HolderLookup;
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 
-/** Every kind of piece an amalgam can hold, by the id each is saved under. */
+/**
+ * Every kind of piece an amalgam can hold, by the id each is saved under, with the codec each is saved by. A piece is
+ * saved as the fields of its kind's codec, beside a "Kind" field saying which kind it is.
+ */
 public final class AmalgamPieces {
-	private static final String KIND = "Kind";
-	/** Reads a piece of each kind back from what it saved: null if that doesn't make a piece. */
-	private static final Map<ResourceLocation, BiFunction<CompoundTag, HolderLookup.Provider, AmalgamPiece>> LOADERS = new ConcurrentHashMap<>();
+	private static final Map<ResourceLocation, MapCodec<? extends AmalgamPiece>> CODECS = new ConcurrentHashMap<>();
+
+	/**
+	 * Any piece, saved with its kind. Use it with the world's registries ({@code registries.createSerializationContext}),
+	 * as pieces that hold items or name a definition need them.
+	 */
+	public static final Codec<AmalgamPiece> CODEC = ResourceLocation.CODEC.partialDispatch("Kind", piece -> DataResult.success(piece.kind()), AmalgamPieces::codec);
 
 	private AmalgamPieces() {
 	}
@@ -22,25 +28,16 @@ public final class AmalgamPieces {
 	/**
 	 * Adds a kind of piece, during mod setup. {@code kind} is what its {@link AmalgamPiece#kind} says and is saved in
 	 * worlds, so it never changes. It takes the namespace of the mod it belongs to ("mymod:lantern"), so two mods' kinds
-	 * can share a name.
+	 * can share a name. {@code codec} saves and loads it, made with {@code RecordCodecBuilder.mapCodec}; it mustn't have
+	 * a field named "Kind", which is the kind's.
 	 */
-	public static void register(ResourceLocation kind, BiFunction<CompoundTag, HolderLookup.Provider, AmalgamPiece> loader) {
-		if (LOADERS.putIfAbsent(kind, loader) != null)
+	public static void register(ResourceLocation kind, MapCodec<? extends AmalgamPiece> codec) {
+		if (CODECS.putIfAbsent(kind, codec) != null)
 			throw new IllegalStateException("An amalgam piece kind is already registered as " + kind);
 	}
 
-	public static CompoundTag save(AmalgamPiece piece, HolderLookup.Provider registries) {
-		CompoundTag tag = new CompoundTag();
-		tag.putString(KIND, piece.kind().toString());
-		piece.save(tag, registries);
-		return tag;
-	}
-
-	/** The piece saved in this tag, or null for an unknown kind or one that doesn't load. */
-	@Nullable
-	public static AmalgamPiece load(CompoundTag tag, HolderLookup.Provider registries) {
-		ResourceLocation kind = ResourceLocation.tryParse(tag.getString(KIND));
-		BiFunction<CompoundTag, HolderLookup.Provider, AmalgamPiece> loader = kind == null ? null : LOADERS.get(kind);
-		return loader == null ? null : loader.apply(tag, registries);
+	private static DataResult<MapCodec<? extends AmalgamPiece>> codec(ResourceLocation kind) {
+		MapCodec<? extends AmalgamPiece> codec = CODECS.get(kind);
+		return codec != null ? DataResult.success(codec) : DataResult.error(() -> "no kind of amalgam piece is " + kind + " (is its mod gone?)");
 	}
 }

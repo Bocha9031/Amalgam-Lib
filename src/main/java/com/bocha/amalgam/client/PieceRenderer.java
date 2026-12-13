@@ -15,12 +15,15 @@ import com.bocha.amalgam.piece.AmalgamPiece;
  * with {@link AmalgamClient#pieceRenderer}.
  */
 public interface PieceRenderer<P extends AmalgamPiece> {
-	/** Draws it. The pose is at the corner of its space. */
+	/**
+	 * Draws it as it is before its turn (see {@link AmalgamPiece#turn}): the pose is at the corner of its space, turned
+	 * with it.
+	 */
 	void render(@Nullable Level level, P piece, PoseStack poseStack, MultiBufferSource buffers, int packedLight);
 
 	/**
-	 * The side of the piece this draws in front of, if any, so the cracks of mining it are drawn over that too, as far out
-	 * as {@link #drawnDepth}.
+	 * The side of the piece this draws in front of, before its turn, if any, so the cracks of mining it are drawn over that
+	 * too, as far out as {@link #drawnDepth}.
 	 */
 	@Nullable
 	default Direction drawnOn(P piece) {

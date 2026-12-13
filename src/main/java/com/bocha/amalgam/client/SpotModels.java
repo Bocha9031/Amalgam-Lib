@@ -11,7 +11,6 @@ import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
 
-import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import com.mojang.math.Transformation;
@@ -30,14 +29,15 @@ import net.neoforged.neoforge.client.model.QuadTransformers;
 import net.neoforged.neoforge.client.model.data.ModelData;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
-import com.bocha.amalgam.piece.SpotPlaced;
+import com.bocha.amalgam.piece.ModelPiece;
 
 /**
- * How one kind of piece standing on a spot is drawn (see {@link SpotPlaced} and {@link AmalgamBakedModel}). Each of its
- * models is one piece in the middle of the block, its front facing north; each piece is a copy of its model turned the
- * way it faces and moved to its spot (up too, for a piece that's lifted), and coloured if the kind colours its pieces.
+ * How one kind of piece standing on a spot is drawn (see {@link ModelPiece} and {@link AmalgamBakedModel}). Each of its
+ * models is one piece in the middle of the block, its front facing north; each piece is a copy of its model moved to its
+ * spot (up too, for a piece that's lifted), and coloured if the kind colours its pieces. The amalgam's model turns it
+ * there, as it does every piece.
  */
-final class SpotModels<P extends SpotPlaced> implements PieceModel {
+final class SpotModels<P extends ModelPiece> implements PieceModel {
 	private static final float EPSILON = 1.0E-4F;
 
 	private final Class<P> kind;
@@ -50,7 +50,7 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 	private final ToIntFunction<P> tint;
 	/** Whether mining cracks go only on a piece's outside, not what's inside its model. */
 	private final Predicate<P> crackOutsideOnly;
-	/** The quads of each look of piece in each render type (null for all of them), turned and moved, worked out once. */
+	/** The quads of each look of piece in each render type (null for all of them), moved, worked out once. */
 	private final Map<List<Object>, List<BakedQuad>> placed = new ConcurrentHashMap<>();
 
 	SpotModels(Class<P> kind, Function<P, BakedModel> modelOf, BlockState state, @Nullable ToIntFunction<P> tint, Predicate<P> crackOutsideOnly) {
@@ -66,12 +66,10 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 		return placed.computeIfAbsent(Arrays.asList(piece.look(), renderType), key -> place(piece, renderType));
 	}
 
+	// Moved to its spot facing north: its turn, about the middle of its spot, comes after (see AmalgamBakedModel).
 	private List<BakedQuad> place(P piece, @Nullable RenderType renderType) {
-		// The same turn as a blockstate's y rotation: none for north, a quarter clockwise for east.
-		float angle = (float) Math.toRadians((piece.facing().toYRot() + 180.0F) % 360.0F);
-		Transformation turn = new Transformation(null, new Quaternionf().rotationY(-angle), null, null);
 		Vector3f move = new Vector3f((float) piece.middleX() / 16.0F - 0.5F, (float) piece.lift() / 16.0F, (float) piece.middleZ() / 16.0F - 0.5F);
-		IQuadTransformer transformer = QuadTransformers.applying(turn.blockCenterToCorner()).andThen(QuadTransformers.applying(new Transformation(move, null, null, null)));
+		IQuadTransformer transformer = QuadTransformers.applying(new Transformation(move, null, null, null));
 		if (tint != null)
 			transformer = transformer.andThen(QuadTransformers.applyingColor(tint.applyAsInt(piece)));
 		BakedModel model = modelOf.apply(piece);
@@ -80,10 +78,8 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 		for (Direction side : Direction.values())
 			quads.addAll(model.getQuads(state, side, rand, ModelData.EMPTY, renderType));
 		List<BakedQuad> all = new ArrayList<>(quads.size());
-		for (BakedQuad quad : quads) {
-			BakedQuad moved = transformer.process(quad);
-			all.add(new BakedQuad(moved.getVertices(), quad.getTintIndex(), Direction.rotate(turn.getMatrix(), quad.getDirection()), quad.getSprite(), quad.isShade(), quad.hasAmbientOcclusion()));
-		}
+		for (BakedQuad quad : quads)
+			all.add(transformer.process(quad));
 		return List.copyOf(all);
 	}
 

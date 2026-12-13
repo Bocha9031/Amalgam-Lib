@@ -1,5 +1,7 @@
 package com.bocha.amalgam.client;
 
+import java.util.List;
+
 import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
@@ -15,10 +17,13 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.client.extensions.common.IClientBlockExtensions;
 
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.piece.AmalgamPiece;
+import com.bocha.amalgam.piece.Turning;
 import com.bocha.amalgam.AmalgamBlockEntity;
 
 /**
@@ -27,6 +32,11 @@ import com.bocha.amalgam.AmalgamBlockEntity;
  * whole block, in one texture.
  */
 final class AmalgamParticles implements IClientBlockExtensions {
+	/** The space each bit of a breaking piece stands for, as the game's do: 4 pixels each way, 64 to a whole block. */
+	private static final double BIT_VOLUME = 0.25 * 0.25 * 0.25;
+	/** The fewest bits a piece breaks into, as the game's smallest blocks do. */
+	private static final int FEWEST_BITS = 8;
+
 	/** A bit of a block, in the texture and colour of the piece it came off (a crystal's aspect). */
 	private static final class PieceParticle extends TerrainParticle {
 		PieceParticle(ClientLevel level, double x, double y, double z, double xSpeed, double ySpeed, double zSpeed, BlockState state, BlockPos pos, AmalgamBakedModel.Bits bits) {
@@ -63,7 +73,7 @@ final class AmalgamParticles implements IClientBlockExtensions {
 		if (bits == null)
 			return false;
 		BlockPos pos = hit.getBlockPos();
-		AABB box = piece.shape().bounds().move(pos);
+		AABB box = Turning.of(piece).bounds(piece.shape()).move(pos);
 		RandomSource random = level.random;
 		double x = within(random, box.minX, box.maxX), y = within(random, box.minY, box.maxY), z = within(random, box.minZ, box.maxZ);
 		switch (hit.getDirection()) {
@@ -89,25 +99,51 @@ final class AmalgamParticles implements IClientBlockExtensions {
 	}
 
 	/**
-	 * One piece breaking: its bits, in its own texture, fill its own hitbox the way the game's fill a breaking block's, and
-	 * fly out from its middle.
+	 * One piece breaking: its bits, in its own texture, fly out from its middle. It gets as many as the game gives a
+	 * breaking block of its size, and at least as many as its smallest blocks (a flower pot's), spread over its boxes by
+	 * how big each is. They're laid out over it unturned, then turned with it.
 	 */
 	static void burst(ClientLevel level, BlockPos pos, BlockState state, AmalgamPiece piece, ParticleEngine manager) {
 		AmalgamBakedModel.Bits bits = bits(state, piece);
-		if (bits == null)
+		VoxelShape shape = piece.shape();
+		if (bits == null || shape.isEmpty())
 			return;
-		piece.shape().forAllBoxes((x1, y1, z1, x2, y2, z2) -> {
-			double width = Math.min(1.0, x2 - x1), height = Math.min(1.0, y2 - y1), depth = Math.min(1.0, z2 - z1);
-			int across = Math.max(2, Mth.ceil(width / 0.25)), up = Math.max(2, Mth.ceil(height / 0.25)), along = Math.max(2, Mth.ceil(depth / 0.25));
-			for (int i = 0; i < across; i++) {
-				for (int j = 0; j < up; j++) {
-					for (int k = 0; k < along; k++) {
-						double fx = (i + 0.5) / across, fy = (j + 0.5) / up, fz = (k + 0.5) / along;
-						manager.add(new PieceParticle(level, pos.getX() + x1 + fx * width, pos.getY() + y1 + fy * height, pos.getZ() + z1 + fz * depth, fx - 0.5, fy - 0.5,
-								fz - 0.5, state, pos, bits));
-					}
+		List<AABB> boxes = shape.toAabbs();
+		double volume = 0.0;
+		for (AABB box : boxes)
+			volume += volume(box);
+		AABB bounds = shape.bounds();
+		Turning turning = Turning.of(piece);
+		Vec3 corner = Vec3.atLowerCornerOf(pos);
+		RandomSource random = level.random;
+		int count = Math.max(FEWEST_BITS, (int) Math.round(volume / BIT_VOLUME));
+		for (int n = 0; n < count; n++) {
+			// Somewhere in a box picked by how big it is.
+			double pick = random.nextDouble() * volume;
+			AABB box = boxes.getLast();
+			for (AABB each : boxes) {
+				pick -= volume(each);
+				if (pick < 0.0) {
+					box = each;
+					break;
 				}
 			}
-		});
+			Vec3 at = new Vec3(Mth.lerp(random.nextDouble(), box.minX, box.maxX), Mth.lerp(random.nextDouble(), box.minY, box.maxY),
+					Mth.lerp(random.nextDouble(), box.minZ, box.maxZ));
+			// Out from the piece's middle, each way by how far across it it is, as the game's go out across a block.
+			Vec3 out = new Vec3(across(at.x, bounds.minX, bounds.maxX), across(at.y, bounds.minY, bounds.maxY), across(at.z, bounds.minZ, bounds.maxZ));
+			Vec3 from = turning.turn(at), speed = turning.turn(at.add(out)).subtract(from);
+			Vec3 world = from.add(corner);
+			manager.add(new PieceParticle(level, world.x, world.y, world.z, speed.x, speed.y, speed.z, state, pos, bits));
+		}
+	}
+
+	private static double volume(AABB box) {
+		return box.getXsize() * box.getYsize() * box.getZsize();
+	}
+
+	/** How far across from {@code min} to {@code max} a point is, from -0.5 to 0.5: none for no width. */
+	private static double across(double at, double min, double max) {
+		return max > min ? (at - min) / (max - min) - 0.5 : 0.0;
 	}
 }

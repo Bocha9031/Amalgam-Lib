@@ -33,6 +33,8 @@ eclipse/
 hs_err_pid*.log
 replay_pid*.log
 *.log
+*.log.gz
+logs/
 
 # OS
 .DS_Store

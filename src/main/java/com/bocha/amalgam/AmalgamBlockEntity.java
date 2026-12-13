@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 import javax.annotation.Nullable;
@@ -13,7 +14,9 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -22,14 +25,13 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.shapes.BooleanOp;
-import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.client.model.data.ModelProperty;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
 import com.bocha.amalgam.piece.AmalgamPieces;
+import com.bocha.amalgam.piece.Turning;
 
 /**
  * What's in an amalgam's space (see {@link AmalgamBlock}): its pieces, in the order they were put in. Nothing about the
@@ -86,11 +88,18 @@ public class AmalgamBlockEntity extends BlockEntity {
 		return count;
 	}
 
-	/** Whether this hitbox (in the space) would overlap any piece but the one numbered {@code except} (-1 for none). */
-	public boolean overlaps(VoxelShape shape, int except) {
-		for (int i = 0; i < pieces.size(); i++)
-			if (i != except && Shapes.joinIsNotEmpty(shape, pieces.get(i).shape(), BooleanOp.AND))
+	/**
+	 * Whether this piece would overlap any piece here but the one numbered {@code except} (-1 for none), exactly, however
+	 * each is turned (see {@link Turning#overlap}).
+	 */
+	public boolean overlaps(AmalgamPiece piece, int except) {
+		VoxelShape shape = piece.shape();
+		Turning turning = Turning.of(piece);
+		for (int i = 0; i < pieces.size(); i++) {
+			AmalgamPiece other = pieces.get(i);
+			if (i != except && Turning.overlap(shape, turning, other.shape(), Turning.of(other)))
 				return true;
+		}
 		return false;
 	}
 
@@ -120,28 +129,37 @@ public class AmalgamBlockEntity extends BlockEntity {
 		piecesChanged();
 	}
 
-	/** Every piece's hitbox together, worked out once until they change. */
+	/**
+	 * Every piece's hitbox together, each turned (see {@link Turning#together}: what's aimed at is hit exactly), worked
+	 * out once until they change.
+	 */
 	public VoxelShape shape() {
 		VoxelShape current = shape;
 		if (current == null) {
-			current = Shapes.empty();
-			for (AmalgamPiece piece : pieces)
-				current = Shapes.or(current, piece.shape());
+			current = turnedTogether(AmalgamPiece::shape);
 			shape = current;
 		}
 		return current;
 	}
 
-	/** What's solid in the space, worked out once until the pieces change. */
+	/** What's solid in the space, each piece turned, worked out once until the pieces change. */
 	public VoxelShape collisionShape() {
 		VoxelShape current = collision;
 		if (current == null) {
-			current = Shapes.empty();
-			for (AmalgamPiece piece : pieces)
-				current = Shapes.or(current, piece.collisionShape());
+			current = turnedTogether(AmalgamPiece::collisionShape);
 			collision = current;
 		}
 		return current;
+	}
+
+	private VoxelShape turnedTogether(Function<AmalgamPiece, VoxelShape> shapeOf) {
+		List<VoxelShape> shapes = new ArrayList<>(pieces.size());
+		List<Turning> turnings = new ArrayList<>(pieces.size());
+		for (AmalgamPiece piece : pieces) {
+			shapes.add(shapeOf.apply(piece));
+			turnings.add(Turning.of(piece));
+		}
+		return Turning.together(shapes, turnings);
 	}
 
 	// A space with nothing in it mustn't exist: it can't be seen or aimed at, but is still in the way. Whatever left it
@@ -155,6 +173,21 @@ public class AmalgamBlockEntity extends BlockEntity {
 	public void onLoad() {
 		super.onLoad();
 		removeIfEmpty();
+		// Its light may have been worked out differently when it was saved (added up, before 0.3.0). Like taking away an
+		// empty space, putting it right waits for its block's next tick, not happening while it loads.
+		BlockState state = getBlockState();
+		if (level != null && !level.isClientSide && state.hasProperty(AmalgamBlock.LIGHT) && state.getValue(AmalgamBlock.LIGHT) != lightEmission())
+			level.scheduleTick(getBlockPos(), state.getBlock(), 1);
+	}
+
+	// The block's state says how much light the space gives off; it's changed to match, which lights the area around.
+	void updateLight() {
+		BlockState state = getBlockState();
+		if (level != null && !level.isClientSide && state.getBlock() instanceof AmalgamBlock amalgam) {
+			BlockState lit = amalgam.withLight(state, lightEmission());
+			if (lit != state)
+				level.setBlock(getBlockPos(), lit, Block.UPDATE_CLIENTS);
+		}
 	}
 
 	// Pieces can be renumbered, so an open editor may no longer point at the piece it was opened for.
@@ -170,22 +203,16 @@ public class AmalgamBlockEntity extends BlockEntity {
 			return;
 		}
 		removeIfEmpty();
-		// The block's state says how much light the pieces give off; it's changed to match, which lights the area around.
-		BlockState state = getBlockState();
-		if (state.getBlock() instanceof AmalgamBlock amalgam) {
-			BlockState lit = amalgam.withLight(state, lightEmission());
-			if (lit != state)
-				level.setBlock(getBlockPos(), lit, Block.UPDATE_CLIENTS);
-		}
+		updateLight();
 		level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_ALL);
 	}
 
-	/** How much light the pieces give off together, rounded up to a whole level (see {@link AmalgamPiece#lightEmission()}). */
+	/** The light the space gives off: its brightest piece's (see {@link AmalgamPiece#lightEmission()}). */
 	public int lightEmission() {
-		float light = 0.0F;
+		int light = 0;
 		for (AmalgamPiece piece : pieces)
-			light += piece.lightEmission();
-		return (int) Math.ceil(light);
+			light = Math.max(light, piece.lightEmission());
+		return light;
 	}
 
 	// Editing: a piece with something a player types or picks in a screen of its own (writing on a label). Whoever opens
@@ -237,23 +264,22 @@ public class AmalgamBlockEntity extends BlockEntity {
 	@Override
 	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
+		RegistryOps<Tag> ops = registries.createSerializationContext(NbtOps.INSTANCE);
 		ListTag list = new ListTag();
 		for (AmalgamPiece piece : pieces)
-			list.add(AmalgamPieces.save(piece, registries));
+			AmalgamPieces.CODEC.encodeStart(ops, piece).ifSuccess(list::add)
+					.ifError(error -> Amalgam.LOGGER.error("Couldn't save an amalgam piece at {}, {}: {}", getBlockPos(), piece, error.message()));
 		tag.put("Pieces", list);
 	}
 
 	@Override
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
+		RegistryOps<Tag> ops = registries.createSerializationContext(NbtOps.INSTANCE);
 		pieces.clear();
-		for (Tag element : tag.getList("Pieces", Tag.TAG_COMPOUND)) {
-			AmalgamPiece piece = AmalgamPieces.load((CompoundTag) element, registries);
-			if (piece != null)
-				pieces.add(piece);
-			else
-				Amalgam.LOGGER.warn("Dropping an unreadable amalgam piece at {}: {}", getBlockPos(), element);
-		}
+		for (Tag element : tag.getList("Pieces", Tag.TAG_COMPOUND))
+			AmalgamPieces.CODEC.parse(ops, element).ifSuccess(pieces::add)
+					.ifError(error -> Amalgam.LOGGER.warn("Dropping an unreadable amalgam piece at {}, {}: {}", getBlockPos(), element, error.message()));
 		shape = null;
 		collision = null;
 		removeIfEmpty();

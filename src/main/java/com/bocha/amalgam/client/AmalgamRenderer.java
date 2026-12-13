@@ -8,6 +8,7 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
+import com.bocha.amalgam.piece.Turning;
 import com.bocha.amalgam.AmalgamBlockEntity;
 
 /**
@@ -28,8 +29,17 @@ public class AmalgamRenderer implements BlockEntityRenderer<AmalgamBlockEntity> 
 		MultiBufferSource.BufferSource plain = stage >= 0 ? Minecraft.getInstance().renderBuffers().bufferSource() : null;
 		for (AmalgamPiece piece : space.pieces()) {
 			PieceRenderer<AmalgamPiece> renderer = AmalgamClient.renderer(piece);
-			if (renderer != null)
-				renderer.render(space.getLevel(), piece, poseStack, plain != null ? plain : buffers, packedLight);
+			if (renderer == null)
+				continue;
+			// What it draws is turned with it, about its pivot.
+			Turning turning = Turning.of(piece);
+			if (!turning.isNone()) {
+				poseStack.pushPose();
+				poseStack.mulPose(TurnedQuads.matrix(turning));
+			}
+			renderer.render(space.getLevel(), piece, poseStack, plain != null ? plain : buffers, packedLight);
+			if (!turning.isNone())
+				poseStack.popPose();
 		}
 		if (plain != null) {
 			// The cracks don't hide what's behind them, so whatever is drawn after them covers them: the writing and icons
