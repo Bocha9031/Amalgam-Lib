@@ -5,7 +5,6 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
@@ -13,8 +12,12 @@ import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
 
+import org.joml.Vector3f;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.ShapeRenderer;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -40,8 +43,9 @@ import com.bocha.amalgam.Amalgam;
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.AmalgamBlockEntity;
 import com.bocha.amalgam.piece.AmalgamPiece;
-import com.bocha.amalgam.piece.GridPiece;
-import com.bocha.amalgam.piece.SpotPiece;
+import com.bocha.amalgam.piece.DataPiece;
+import com.bocha.amalgam.piece.ModelPiece;
+import com.bocha.amalgam.piece.Turning;
 
 /**
  * The amalgam on the client, and where mods say how their pieces are drawn. Say it from the mod's constructor: models are
@@ -49,7 +53,7 @@ import com.bocha.amalgam.piece.SpotPiece;
  */
 @EventBusSubscriber(modid = Amalgam.NAMESPACE, value = Dist.CLIENT)
 public final class AmalgamClient {
-	/** The folder of the models of pieces defined in data (see PieceType): every model in it is loaded. */
+	/** The folder of the models of pieces defined in data (see PieceDefinition): every model in it is loaded. */
 	private static final String PIECE_FOLDER = "amalgam";
 
 	/** The baked models a piece model is made from. */
@@ -83,16 +87,28 @@ public final class AmalgamClient {
 	}
 
 	/**
-	 * Draws a kind of piece standing on spots by copying one of these models of it, in the middle of the block and facing
-	 * north, turned and moved to each piece (see {@link SpotPiece#model}).
+	 * Draws a kind of piece written in code by copying the one of these models each piece names (see
+	 * {@link ModelPiece#model}), in the middle of the block and facing north, turned and moved to each piece. If any of
+	 * them isn't there, the kind isn't drawn.
 	 *
 	 * @param tint the colour (ARGB) a piece is tinted, or null to draw them as their textures are
 	 */
-	public static <P extends SpotPiece> void spotModels(Class<P> kind, List<Identifier> names, @Nullable ToIntFunction<P> tint) {
+	public static <P extends ModelPiece> void spotModels(Class<P> kind, List<Identifier> names, @Nullable ToIntFunction<P> tint) {
 		names.forEach(AmalgamClient::model);
 		pieceModel(models -> {
-			List<BlockStateModel> baked = names.stream().map(models::get).filter(Objects::nonNull).toList();
-			return baked.size() == names.size() ? new SpotModels<P>(kind, piece -> baked.get(piece.model()), models.state(), tint, piece -> false) : null;
+			Map<Identifier, BlockStateModel> baked = new HashMap<>();
+			for (Identifier name : names) {
+				BlockStateModel model = models.get(name);
+				if (model == null)
+					return null;
+				baked.put(name, model);
+			}
+			return new SpotModels<P>(kind, piece -> {
+				BlockStateModel model = baked.get(piece.model());
+				if (model == null)
+					throw new IllegalStateException(kind.getSimpleName() + " is drawn with " + piece.model() + ", which isn't one of the models its kind named");
+				return model;
+			}, models.state(), tint, piece -> false);
 		});
 	}
 
@@ -172,33 +188,47 @@ public final class AmalgamClient {
 				defined.put(name, model);
 		});
 		BlockStateModel missing = result.missingModels().block();
-		kinds.add(new SpotModels<>(GridPiece.class, piece -> defined.getOrDefault(piece.type().model(), missing), state, null, piece -> piece.type().crackOutsideOnly()));
+		kinds.add(new SpotModels<>(DataPiece.class, piece -> defined.getOrDefault(piece.model(), missing), state, null, piece -> piece.definition().value().crackOutsideOnly()));
 		// Every state is the same apart from how much light it gives off.
 		for (BlockState each : Amalgam.BLOCK.get().getStateDefinition().getPossibleStates())
 			result.blockStateModels().computeIfPresent(each, (location, model) -> new AmalgamBakedModel(model, kinds));
 	}
 
 	// Only the piece of an amalgam the cursor is on is outlined, not every one in the space, since that's the one a click or
-	// mining acts on. Drawn the same way and colour as the normal block outline.
+	// mining acts on. Drawn the same way and colour as the normal block outline. A turned piece's outline is its unturned
+	// hitbox's, with every edge turned: exactly the turned boxes, not the game's nearest hitbox to them (see Turning).
 	@SubscribeEvent
 	public static void outlinePart(ExtractBlockOutlineRenderStateEvent event) {
 		BlockPos pos = event.getBlockPos();
-		if (!(event.getBlockState().getBlock() instanceof AmalgamBlock block))
+		if (!(event.getBlockState().getBlock() instanceof AmalgamBlock) || !(event.getLevel().getBlockEntity(pos) instanceof AmalgamBlockEntity space))
 			return;
-		VoxelShape part = block.partShapeAt(event.getLevel(), pos, event.getHitResult().getLocation());
-		if (part == null)
+		int index = AmalgamBlock.pieceAt(space, event.getHitResult().getLocation());
+		if (index < 0)
 			return;
+		AmalgamPiece piece = space.piece(index);
+		VoxelShape shape = piece.shape();
+		Turning turning = Turning.of(piece);
 		float lineWidth = Minecraft.getInstance().gameRenderer.getGameRenderState().windowRenderState.appropriateLineWidth;
 		event.addCustomRenderer((outline, buffers, poseStack, translucentPass, levelState) -> {
 			if (outline.isTranslucent() == translucentPass) {
-				Vec3 camera = levelState.cameraRenderState.pos;
-				double x = pos.getX() - camera.x, y = pos.getY() - camera.y, z = pos.getZ() - camera.z;
+				Vec3 corner = Vec3.atLowerCornerOf(pos).subtract(levelState.cameraRenderState.pos);
 				if (outline.highContrast())
-					ShapeRenderer.renderShape(poseStack, buffers.getBuffer(RenderTypes.secondaryBlockOutline()), part, x, y, z, 0xFF000000, 7.0F);
-				ShapeRenderer.renderShape(poseStack, buffers.getBuffer(RenderTypes.lines()), part, x, y, z, outline.highContrast() ? 0xFF57FFE1 : ARGB.black(102), lineWidth);
+					outline(poseStack, buffers.getBuffer(RenderTypes.secondaryBlockOutline()), shape, turning, corner, 0xFF000000, 7.0F);
+				outline(poseStack, buffers.getBuffer(RenderTypes.lines()), shape, turning, corner, outline.highContrast() ? 0xFF57FFE1 : ARGB.black(102), lineWidth);
 				buffers.endLastBatch();
 			}
 			return true;
+		});
+	}
+
+	// Like ShapeRenderer#renderShape, with every edge turned with the piece.
+	private static void outline(PoseStack poseStack, VertexConsumer lines, VoxelShape shape, Turning turning, Vec3 corner, int color, float width) {
+		PoseStack.Pose pose = poseStack.last();
+		shape.forAllEdges((x1, y1, z1, x2, y2, z2) -> {
+			Vec3 from = turning.turn(new Vec3(x1, y1, z1)).add(corner), to = turning.turn(new Vec3(x2, y2, z2)).add(corner);
+			Vector3f along = to.subtract(from).toVector3f().normalize();
+			lines.addVertex(pose, (float) from.x, (float) from.y, (float) from.z).setColor(color).setNormal(pose, along).setLineWidth(width);
+			lines.addVertex(pose, (float) to.x, (float) to.y, (float) to.z).setColor(color).setNormal(pose, along).setLineWidth(width);
 		});
 	}
 

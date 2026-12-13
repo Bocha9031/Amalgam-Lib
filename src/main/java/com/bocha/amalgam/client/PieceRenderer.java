@@ -16,21 +16,24 @@ import com.bocha.amalgam.piece.AmalgamPiece;
  * with {@link AmalgamClient#pieceRenderer}.
  */
 public interface PieceRenderer<P extends AmalgamPiece> {
-	/** Draws it straight into buffers (text, plain quads). The pose is at the corner of its space. */
+	/**
+	 * Draws it straight into buffers (text, plain quads), as it is before its turn (see {@link AmalgamPiece#turn}): the pose
+	 * is at the corner of its space, turned with it.
+	 */
 	default void render(@Nullable Level level, P piece, PoseStack poseStack, MultiBufferSource buffers, int packedLight) {
 	}
 
 	/**
 	 * Draws it, with the game's submit collector too, for what can only be drawn through that (items, entity models).
-	 * The pose is at the corner of its space. By default it just draws with {@link #render}.
+	 * The pose is the same as {@link #render}'s. By default it just draws with that.
 	 */
 	default void submit(@Nullable Level level, P piece, PoseStack poseStack, SubmitNodeCollector collector, MultiBufferSource buffers, int packedLight) {
 		render(level, piece, poseStack, buffers, packedLight);
 	}
 
 	/**
-	 * The side of the piece this draws in front of, if any, so the cracks of mining it are drawn over that too, as far out
-	 * as {@link #drawnDepth}.
+	 * The side of the piece this draws in front of, before its turn, if any, so the cracks of mining it are drawn over that
+	 * too, as far out as {@link #drawnDepth}.
 	 */
 	@Nullable
 	default Direction drawnOn(P piece) {

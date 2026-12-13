@@ -15,6 +15,7 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
+import com.bocha.amalgam.piece.Turning;
 import com.bocha.amalgam.AmalgamBlockEntity;
 
 /**
@@ -55,8 +56,17 @@ public class AmalgamRenderer implements BlockEntityRenderer<AmalgamBlockEntity, 
 		MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
 		for (AmalgamPiece piece : space.pieces()) {
 			PieceRenderer<AmalgamPiece> renderer = AmalgamClient.renderer(piece);
-			if (renderer != null)
-				renderer.submit(space.getLevel(), piece, poseStack, submitNodeCollector, buffers, state.lightCoords);
+			if (renderer == null)
+				continue;
+			// What it draws is turned with it, about its pivot.
+			Turning turning = Turning.of(piece);
+			if (!turning.isNone()) {
+				poseStack.pushPose();
+				poseStack.mulPose(TurnedQuads.matrix(turning));
+			}
+			renderer.submit(space.getLevel(), piece, poseStack, submitNodeCollector, buffers, state.lightCoords);
+			if (!turning.isNone())
+				poseStack.popPose();
 		}
 		if (stage >= 0)
 			PieceCracks.render(space, stage, poseStack, state.lightCoords);

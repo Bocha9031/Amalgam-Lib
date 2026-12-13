@@ -22,8 +22,8 @@ import net.minecraft.core.registries.Registries;
 import com.bocha.amalgam.client.AmalgamClient;
 import com.bocha.amalgam.net.PieceBrokenPayload;
 import com.bocha.amalgam.piece.AmalgamPieces;
-import com.bocha.amalgam.piece.GridPiece;
-import com.bocha.amalgam.piece.PieceType;
+import com.bocha.amalgam.piece.DataPiece;
+import com.bocha.amalgam.piece.PieceDefinition;
 import com.bocha.amalgam.placing.AmalgamPlacing;
 
 /**
@@ -31,8 +31,9 @@ import com.bocha.amalgam.placing.AmalgamPlacing;
  * <p>
  * What a mod using it does:
  * <ul>
- * <li>plain decorations: only data, a definition and a model (see {@link PieceType});
- * <li>pieces of its own: write an {@link com.bocha.amalgam.piece.AmalgamPiece}, register how it's loaded
+ * <li>plain decorations: only data, a definition and a model (see {@link PieceDefinition});
+ * <li>pieces of its own: write a {@link com.bocha.amalgam.piece.ModelPiece}, drawn by one of its models, or an
+ * {@link com.bocha.amalgam.piece.AmalgamPiece} drawn its own way; register the codec it's saved by
  * ({@link AmalgamPieces#register}) and which item puts it down ({@link AmalgamPlacing}), and on the client how it's drawn
  * ({@link AmalgamClient}).
  * </ul>
@@ -61,14 +62,15 @@ public final class Amalgam {
 	static void register(IEventBus modEventBus) {
 		BLOCKS.register(modEventBus);
 		BLOCK_ENTITIES.register(modEventBus);
-		// The plain decorations are defined in data (see PieceType).
-		modEventBus.addListener((DataPackRegistryEvent.NewRegistry event) -> event.dataPackRegistry(PieceType.REGISTRY, PieceType.CODEC, PieceType.CODEC));
+		// The plain decorations are defined in data (see PieceDefinition).
+		modEventBus.addListener((DataPackRegistryEvent.NewRegistry event) -> event.dataPackRegistry(PieceDefinition.REGISTRY, PieceDefinition.CODEC, PieceDefinition.CODEC));
 		// Only ever runs on the client, so the client class it calls is never loaded on a dedicated server.
 		modEventBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar("1").playToClient(PieceBrokenPayload.TYPE, PieceBrokenPayload.STREAM_CODEC,
 				(payload, context) -> AmalgamClient.pieceBroken(payload.pos(), payload.index())));
 		NeoForge.EVENT_BUS.addListener(AmalgamBlock::onUseItemOnBlock);
 		NeoForge.EVENT_BUS.addListener(AmalgamPlacing::onUseItemOnBlock);
-		AmalgamPieces.register(GridPiece.KIND, GridPiece::load);
+		AmalgamPieces.register(DataPiece.KIND, DataPiece.CODEC);
+		AmalgamPieces.register(id("grid"), DataPiece.GRID_CODEC);
 	}
 
 	/** Server: the sound of a player taking something back by hand, the same as picking an item up off the ground. */

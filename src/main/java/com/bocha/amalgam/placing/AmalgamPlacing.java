@@ -38,12 +38,12 @@ import net.neoforged.neoforge.event.entity.player.UseItemOnBlockEvent;
 
 import com.bocha.amalgam.Amalgam;
 import com.bocha.amalgam.piece.AmalgamPiece;
-import com.bocha.amalgam.piece.GridPiece;
-import com.bocha.amalgam.piece.PieceType;
+import com.bocha.amalgam.piece.DataPiece;
+import com.bocha.amalgam.piece.PieceDefinition;
 
 /**
  * Putting things down by right-clicking with an item that isn't their own block item, usually another mod's. Mods say
- * what each item places here, during setup; items named by a data definition (see {@link PieceType}) need nothing said.
+ * what each item places here, during setup; items named by a data definition (see {@link PieceDefinition}) need nothing said.
  * <p>
  * This runs where the item's own right-click on a block would: the clicked block already had its turn (a jar taking a
  * brace, a workbench opening), so it places like a vanilla block item, and clicking the air still uses the item as
@@ -113,13 +113,13 @@ public final class AmalgamPlacing {
 		Level level = context.getLevel();
 		Placed placed = ITEMS.get(stack.getItem());
 		// Then the pieces defined in data, which are only known once a world is loaded.
-		PieceType defined = null;
+		PieceDefinition defined = null;
 		if (placed == null) {
-			Optional<Holder.Reference<PieceType>> definition = PieceType.forItem(level.registryAccess(), stack.getItem());
+			Optional<Holder.Reference<PieceDefinition>> definition = PieceDefinition.forItem(level.registryAccess(), stack.getItem());
 			if (definition.isEmpty())
 				return;
 			defined = definition.get().value();
-			placed = new Placed(placeContext -> Amalgam.BLOCK.get().placePiece(placeContext, GridPiece.placement(placeContext, definition.get())), defined.crouchOnly(), plain -> false);
+			placed = new Placed(placeContext -> Amalgam.BLOCK.get().placePiece(placeContext, DataPiece.placement(placeContext, definition.get())), defined.crouchOnly(), plain -> false);
 		}
 		if (placed.crouchOnly() && (context.getPlayer() == null || !context.getPlayer().isSecondaryUseActive()))
 			return;

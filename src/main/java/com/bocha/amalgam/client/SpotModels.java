@@ -10,7 +10,6 @@ import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
 
-import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import com.mojang.math.Transformation;
@@ -29,14 +28,15 @@ import net.neoforged.neoforge.client.model.quad.BakedColors;
 import net.neoforged.neoforge.client.model.quad.QuadTransforms;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
-import com.bocha.amalgam.piece.SpotPlaced;
+import com.bocha.amalgam.piece.ModelPiece;
 
 /**
- * How one kind of piece standing on a spot is drawn (see {@link SpotPlaced} and {@link AmalgamBakedModel}). Each of its
- * models is one piece in the middle of the block, its front facing north; each piece is a copy of its model turned the
- * way it faces and moved to its spot (up too, for a piece that's lifted), and coloured if the kind colours its pieces.
+ * How one kind of piece standing on a spot is drawn (see {@link ModelPiece} and {@link AmalgamBakedModel}). Each of its
+ * models is one piece in the middle of the block, its front facing north; each piece is a copy of its model moved to its
+ * spot (up too, for a piece that's lifted), and coloured if the kind colours its pieces. The amalgam's model turns it
+ * there, as it does every piece.
  */
-final class SpotModels<P extends SpotPlaced> implements PieceModel {
+final class SpotModels<P extends ModelPiece> implements PieceModel {
 	private static final float EPSILON = 1.0E-4F;
 
 	private final Class<P> kind;
@@ -49,7 +49,7 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 	private final ToIntFunction<P> tint;
 	/** Whether mining cracks go only on a piece's outside, not what's inside its model. */
 	private final Predicate<P> crackOutsideOnly;
-	/** The quads of each look of piece, turned and moved, worked out once. */
+	/** The quads of each look of piece, moved, worked out once. */
 	private final Map<Object, List<BakedQuad>> placed = new ConcurrentHashMap<>();
 
 	SpotModels(Class<P> kind, Function<P, BlockStateModel> modelOf, BlockState state, @Nullable ToIntFunction<P> tint, Predicate<P> crackOutsideOnly) {
@@ -66,12 +66,9 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 		return placed.computeIfAbsent(piece.look(), look -> place(piece));
 	}
 
+	// Moved to its spot facing north: its turn, about the middle of its spot, comes after (see AmalgamBakedModel).
 	private List<BakedQuad> place(P piece) {
-		// The same turn as a blockstate's y rotation: none for north, a quarter clockwise for east.
-		float angle = (float) Math.toRadians((piece.facing().toYRot() + 180.0F) % 360.0F);
-		Transformation turn = new Transformation(null, new Quaternionf().rotationY(-angle), null, null);
 		Vector3f move = new Vector3f((float) piece.middleX() / 16.0F - 0.5F, (float) piece.lift() / 16.0F, (float) piece.middleZ() / 16.0F - 0.5F);
-		Transformation turnInBlock = turn.blockCenterToCorner();
 		Transformation moveToSpot = new Transformation(move, null, null, null);
 		BlockStateModel model = modelOf.apply(piece);
 		List<BlockStateModelPart> parts = new ArrayList<>();
@@ -84,10 +81,9 @@ final class SpotModels<P extends SpotPlaced> implements PieceModel {
 		}
 		List<BakedQuad> all = new ArrayList<>(quads.size());
 		for (BakedQuad quad : quads) {
-			BakedQuad moved = QuadTransforms.applyTransformation(QuadTransforms.applyTransformation(quad, turnInBlock), moveToSpot);
-			all.add(new BakedQuad(moved.position0(), moved.position1(), moved.position2(), moved.position3(), moved.packedUV0(), moved.packedUV1(), moved.packedUV2(),
-					moved.packedUV3(), Direction.rotate(turn.getMatrix(), quad.direction()), moved.materialInfo(), moved.bakedNormals(),
-					tint != null ? BakedColors.of(tint.applyAsInt(piece)) : moved.bakedColors()));
+			BakedQuad moved = QuadTransforms.applyTransformation(quad, moveToSpot);
+			all.add(tint == null ? moved : new BakedQuad(moved.position0(), moved.position1(), moved.position2(), moved.position3(), moved.packedUV0(), moved.packedUV1(),
+					moved.packedUV2(), moved.packedUV3(), moved.direction(), moved.materialInfo(), moved.bakedNormals(), BakedColors.of(tint.applyAsInt(piece))));
 		}
 		return List.copyOf(all);
 	}

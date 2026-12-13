@@ -19,7 +19,11 @@ import com.bocha.amalgam.piece.AmalgamPiece;
  * different layers just gives all of them.
  */
 public interface PieceModel {
-	/** The quads of the pieces of its kind among these, facing {@code side} (null for those facing no particular side). */
+	/**
+	 * The quads of the pieces of its kind among these, facing {@code side} (null for those facing no particular side), each
+	 * piece as it is before its turn (see {@link AmalgamPiece#turn}): a turned piece is handed over alone, and its quads
+	 * turned for it.
+	 */
 	List<BakedQuad> quads(List<AmalgamPiece> pieces, @Nullable Direction side, RandomSource rand);
 
 	/**

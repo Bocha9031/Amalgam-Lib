@@ -28,6 +28,7 @@ import net.neoforged.neoforge.model.data.ModelData;
 
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.piece.AmalgamPiece;
+import com.bocha.amalgam.piece.Turning;
 import com.bocha.amalgam.AmalgamBlockEntity;
 
 /**
@@ -42,6 +43,8 @@ import com.bocha.amalgam.AmalgamBlockEntity;
 final class AmalgamBakedModel implements DynamicBlockStateModel {
 	private final BlockStateModel original;
 	private final List<PieceModel> kinds;
+	/** The quads of each look of turned piece, by kind, worked out once (see turned). */
+	private final Map<List<Object>, List<BakedQuad>> turnedQuads = new ConcurrentHashMap<>();
 	/** Each look's bits (see bitsOf), empty for a look nothing draws. */
 	private final Map<Object, Optional<Bits>> particles = new ConcurrentHashMap<>();
 
@@ -65,19 +68,45 @@ final class AmalgamBakedModel implements DynamicBlockStateModel {
 
 	// Every side starts from the same seed, so a model that picks between looks picks the same one for all of them.
 	private QuadCollection quads(List<AmalgamPiece> pieces, long seed) {
+		List<AmalgamPiece> still = new ArrayList<>(pieces.size()), turned = new ArrayList<>();
+		for (AmalgamPiece piece : pieces)
+			(Turning.of(piece).isNone() ? still : turned).add(piece);
 		QuadCollection.Builder all = new QuadCollection.Builder();
-		RandomSource rand = RandomSource.create(seed);
-		for (Direction side : Direction.values()) {
+		if (!still.isEmpty()) {
+			RandomSource rand = RandomSource.create(seed);
+			for (Direction side : Direction.values()) {
+				rand.setSeed(seed);
+				for (PieceModel kind : kinds)
+					for (BakedQuad quad : kind.quads(still, side, rand))
+						all.addCulledFace(side, quad);
+			}
 			rand.setSeed(seed);
 			for (PieceModel kind : kinds)
-				for (BakedQuad quad : kind.quads(pieces, side, rand))
-					all.addCulledFace(side, quad);
+				for (BakedQuad quad : kind.quads(still, null, rand))
+					all.addUnculledFace(quad);
 		}
-		rand.setSeed(seed);
-		for (PieceModel kind : kinds)
-			for (BakedQuad quad : kind.quads(pieces, null, rand))
-				all.addUnculledFace(quad);
+		// A turned piece could face any way, so none of its faces are culled.
+		for (int kind = 0; kind < kinds.size(); kind++)
+			for (AmalgamPiece piece : turned)
+				for (BakedQuad quad : turned(kind, piece))
+					all.addUnculledFace(quad);
 		return all.build();
+	}
+
+	/**
+	 * One turned piece's quads from one kind's model (none if it's another kind), every side of them, turned about its
+	 * pivot: drawn by itself, then turned, so any kind's model can be.
+	 */
+	private List<BakedQuad> turned(int kind, AmalgamPiece piece) {
+		return turnedQuads.computeIfAbsent(List.of(kind, piece.look()), key -> {
+			PieceModel model = kinds.get(kind);
+			List<AmalgamPiece> one = List.of(piece);
+			RandomSource rand = RandomSource.create(42L);
+			List<BakedQuad> quads = new ArrayList<>(model.quads(one, null, rand));
+			for (Direction side : Direction.values())
+				quads.addAll(model.quads(one, side, rand));
+			return quads.isEmpty() ? List.of() : List.copyOf(TurnedQuads.turn(quads, Turning.of(piece)));
+		});
 	}
 
 	@Override
@@ -97,13 +126,13 @@ final class AmalgamBakedModel implements DynamicBlockStateModel {
 	record Cracked(List<BakedQuad> faces, boolean spreads, boolean seeThrough) {
 	}
 
-	/** Where the cracks of mining a piece go, or null if no model draws it. */
+	/** Where the cracks of mining a piece go, turned with it, or null if no model draws it. */
 	@Nullable
 	Cracked cracked(AmalgamPiece piece) {
 		for (PieceModel kind : kinds) {
 			List<BakedQuad> faces = kind.crackedFaces(piece);
 			if (!faces.isEmpty())
-				return new Cracked(faces, kind.crackSpreads(piece), seeThrough(kind, piece));
+				return new Cracked(TurnedQuads.turn(faces, Turning.of(piece)), kind.crackSpreads(piece), seeThrough(kind, piece));
 		}
 		return null;
 	}

@@ -50,6 +50,7 @@ import net.neoforged.neoforge.event.entity.player.UseItemOnBlockEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
+import com.bocha.amalgam.piece.Turning;
 import com.bocha.amalgam.net.PieceBrokenPayload;
 
 /**
@@ -58,7 +59,7 @@ import com.bocha.amalgam.net.PieceBrokenPayload;
  * how quickly it's mined and what it drops all come from the pieces in it, kept in its block entity. It's only ever
  * there while something is in it.
  * <p>
- * Its block state only says how much light its pieces give off together ({@link #LIGHT}, see
+ * Its block state only says how much light it gives off, that of its brightest piece ({@link #LIGHT}, see
  * {@link AmalgamPiece#lightEmission()}). That has to be in the block state rather than worked out from the block entity:
  * the server works out light away from the main thread, where it can't see block entities.
  * <p>
@@ -73,7 +74,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	 * {@link AmalgamPiece#hardness()}).
 	 */
 	private static final float HARDNESS = 1.0F;
-	/** The light the pieces in the space give off together, kept up to date by its block entity. */
+	/** The light the space gives off, its brightest piece's, kept up to date by its block entity. */
 	public static final IntegerProperty LIGHT = IntegerProperty.create("light", 0, 15);
 
 	// What's solid depends on the block entity, so the shape is marked dynamic, or the game would work the collision box
@@ -107,14 +108,16 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	// Pieces
 
 	/**
-	 * Which of these pieces a point is on ({@code local}, relative to their space): the one whose hitbox is nearest it, or
-	 * -1 for no pieces.
+	 * Which of these pieces a point is on ({@code local}, relative to their space): the one whose hitbox is nearest it,
+	 * each as it's turned, or -1 for no pieces.
 	 */
 	public static int nearest(List<AmalgamPiece> pieces, Vec3 local) {
 		int nearest = -1;
 		double nearestDistance = Double.MAX_VALUE;
 		for (int i = 0; i < pieces.size(); i++) {
-			double distance = pieces.get(i).shape().bounds().distanceToSqr(local);
+			AmalgamPiece piece = pieces.get(i);
+			// Turning the point back onto the piece as it is unturned measures to its turned hitbox exactly.
+			double distance = piece.shape().bounds().distanceToSqr(Turning.of(piece).turnBack(local));
 			if (distance < nearestDistance) {
 				nearest = i;
 				nearestDistance = distance;
@@ -180,8 +183,8 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	 * block being placed.
 	 */
 	public static boolean fits(AmalgamPiece piece, Level level, BlockPos pos, @Nullable AmalgamBlockEntity space) {
-		VoxelShape solid = piece.collisionShape();
-		return piece.isSupported(level, pos) && (space == null || !space.overlaps(piece.shape(), -1))
+		VoxelShape solid = Turning.of(piece).turn(piece.collisionShape());
+		return piece.isSupported(level, pos) && (space == null || !space.overlaps(piece, -1))
 				&& (solid.isEmpty() || level.isUnobstructed(null, solid.move(pos.getX(), pos.getY(), pos.getZ())));
 	}
 
@@ -209,7 +212,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 		} else {
 			if (!here.canBeReplaced(BlockPlaceContext.at(context, pos, context.getClickedFace())) || !fits(piece, level, pos, null))
 				return InteractionResult.FAIL;
-			if (!level.setBlock(pos, withLight(defaultBlockState(), (int) Math.ceil(piece.lightEmission())), Block.UPDATE_ALL_IMMEDIATE))
+			if (!level.setBlock(pos, withLight(defaultBlockState(), piece.lightEmission()), Block.UPDATE_ALL_IMMEDIATE))
 				return InteractionResult.FAIL;
 			AmalgamBlockEntity space = space(level, pos);
 			if (space != null)
@@ -336,6 +339,8 @@ public class AmalgamBlock extends Block implements EntityBlock {
 			level.removeBlock(pos, false);
 			return;
 		}
+		// In case it loaded giving off light worked out differently (see AmalgamBlockEntity#onLoad).
+		space.updateLight();
 		if (!anythingSupported(space, level, pos)) {
 			level.destroyBlock(pos, true);
 			return;
@@ -376,14 +381,6 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	@Override
 	public VoxelShape getVisualShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
 		return Shapes.empty();
-	}
-
-	/** The hitbox of the single piece at a point, so the cursor outlines just that piece (a whole pile, which is one). */
-	@Nullable
-	public VoxelShape partShapeAt(BlockGetter level, BlockPos pos, Vec3 point) {
-		AmalgamBlockEntity space = space(level, pos);
-		int index = space == null ? -1 : pieceAt(space, point);
-		return index < 0 ? null : space.piece(index).shape();
 	}
 
 	// Sound and mining
@@ -499,19 +496,26 @@ public class AmalgamBlock extends Block implements EntityBlock {
 
 	// Use
 
-	// The piece under the cursor gets the first say about an item used on it.
+	// The piece under the cursor gets the first say about an item used on it, told where it was hit as though it weren't
+	// turned (see AmalgamPiece#useItemOn).
 	@Override
 	protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
 		AmalgamBlockEntity space = space(level, pos);
 		int index = space == null ? -1 : pieceAt(space, hitResult.getLocation());
-		return index < 0 ? InteractionResult.TRY_WITH_EMPTY_HAND : space.piece(index).useItemOn(space, index, stack, level, pos, player, hitResult);
+		if (index < 0)
+			return InteractionResult.TRY_WITH_EMPTY_HAND;
+		AmalgamPiece piece = space.piece(index);
+		return piece.useItemOn(space, index, stack, level, pos, player, Turning.of(piece).turnBack(hitResult, piece.shape()));
 	}
 
 	@Override
 	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
 		AmalgamBlockEntity space = space(level, pos);
 		int index = space == null ? -1 : pieceAt(space, hitResult.getLocation());
-		return index < 0 ? InteractionResult.PASS : space.piece(index).useWithoutItem(space, index, level, pos, player, hitResult);
+		if (index < 0)
+			return InteractionResult.PASS;
+		AmalgamPiece piece = space.piece(index);
+		return piece.useWithoutItem(space, index, level, pos, player, Turning.of(piece).turnBack(hitResult, piece.shape()));
 	}
 
 	/**

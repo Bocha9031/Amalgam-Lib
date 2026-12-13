@@ -33,6 +33,7 @@ import net.neoforged.fml.util.ObfuscationReflectionHelper;
 
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.piece.AmalgamPiece;
+import com.bocha.amalgam.piece.Turning;
 import com.bocha.amalgam.AmalgamBlockEntity;
 
 /**
@@ -136,7 +137,9 @@ final class PieceCracks {
 		// Where something is drawn in front of a side (a label's writing), that side gets them again just in front of it,
 		// so they show over it too.
 		PieceRenderer<AmalgamPiece> renderer = AmalgamClient.renderer(piece);
-		Direction front = renderer == null ? null : renderer.drawnOn(piece);
+		// The faces are turned with the piece (see AmalgamBakedModel#cracked), so the side drawn on is too.
+		Direction drawnOn = renderer == null ? null : renderer.drawnOn(piece);
+		Direction front = drawnOn == null ? null : Turning.of(piece).turn(drawnOn);
 		for (List<BakedQuad> flat : flat(cracked.faces())) {
 			Vector3f origin = middleOfFace(flat, size);
 			if (cracked.spreads()) {
