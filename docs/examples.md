@@ -94,7 +94,7 @@ public record Lantern(int column, int row, float turn, boolean lit) implements M
 	public static final ResourceLocation OFF = ResourceLocation.fromNamespaceAndPath("examplemod", "block/lantern_off");
 	public static final ResourceLocation ON = ResourceLocation.fromNamespaceAndPath("examplemod", "block/lantern_on");
 	// How it's saved: a field for each component. Name them as you like, but not "Kind", which says what kind it is.
-	// A field that's missing or out of range means the data doesn't make a lantern, and it's dropped.
+	// A field that's missing or out of range means the data doesn't make a lantern, and it's deleted, dropping nothing.
 	public static final MapCodec<Lantern> CODEC = RecordCodecBuilder.mapCodec(fields -> fields.group(
 			Codec.intRange(0, 1).fieldOf("Column").forGetter(Lantern::column),
 			Codec.intRange(0, 1).fieldOf("Row").forGetter(Lantern::row),

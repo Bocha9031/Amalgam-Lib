@@ -94,8 +94,8 @@ to bake into the chunk, like writing or held items. Then register it:
 
 A piece is saved by a codec: a `RecordCodecBuilder.mapCodec` with a field for each of the record's components. It
 saves and loads in one declaration, and the same code works on every version of Minecraft. The piece's kind is saved
-beside its fields as `Kind`, so don't use that name for a field. Data that doesn't fit the codec, such as a number out
-of range, drops that piece and logs why.
+beside its fields as `Kind`, so don't use that name for a field. If a piece's data doesn't fit its codec, such as a
+number out of range, the piece is deleted (no item drops) and the log says why, with the data.
 
 Kind ids are saved in worlds, so they never change. Depend on the mod in `neoforge.mods.toml`:
 
@@ -139,6 +139,7 @@ whoever places it and switches on and off, a stack of coins, and a wall shelf th
 
 ## Known limits
 
-- A piece whose mod is removed, or that fails to load, is dropped from the world at its next save.
+- A piece whose mod is removed, or that fails to load, is deleted without dropping an item: it's left out when its
+  space loads, and gone from the world once its chunk is next saved.
 - A bad definition stops the world from loading.
 - The API may still change.

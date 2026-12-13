@@ -279,7 +279,7 @@ public class AmalgamBlockEntity extends BlockEntity {
 		pieces.clear();
 		for (Tag element : tag.getList("Pieces", Tag.TAG_COMPOUND))
 			AmalgamPieces.CODEC.parse(ops, element).ifSuccess(pieces::add)
-					.ifError(error -> Amalgam.LOGGER.warn("Dropping an unreadable amalgam piece at {}, {}: {}", getBlockPos(), element, error.message()));
+					.ifError(error -> Amalgam.LOGGER.warn("Deleting an unreadable amalgam piece at {}, {}: {}", getBlockPos(), element, error.message()));
 		shape = null;
 		collision = null;
 		removeIfEmpty();
