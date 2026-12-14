@@ -119,7 +119,9 @@ public final class AmalgamPlacing {
 			if (definition.isEmpty())
 				return;
 			defined = definition.get().value();
-			placed = new Placed(placeContext -> Amalgam.BLOCK.get().placePiece(placeContext, DataPiece.placement(placeContext, definition.get())), defined.crouchOnly(), plain -> false);
+			// One that keeps data gives any stack back as it was put down.
+			boolean keepsData = defined.keepsData();
+			placed = new Placed(placeContext -> Amalgam.BLOCK.get().placePiece(placeContext, DataPiece.placement(placeContext, definition.get())), defined.crouchOnly(), any -> keepsData);
 		}
 		if (placed.crouchOnly() && (context.getPlayer() == null || !context.getPlayer().isSecondaryUseActive()))
 			return;

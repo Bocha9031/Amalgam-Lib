@@ -1,6 +1,7 @@
 package com.bocha.amalgam.piece;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -27,24 +28,30 @@ import com.bocha.amalgam.AmalgamBlock;
 
 /**
  * A plain decoration in an amalgam, standing on one spot of its grid, everything about it coming from its definition (see
- * {@link PieceDefinition}). It holds nothing of its own, and gives back a fresh one of its item.
+ * {@link PieceDefinition}). It gives back a fresh one of its item, unless its definition keeps data: then it holds the
+ * very item put down, if that had data of its own, and gives that back.
  *
  * @param definition its definition, and the name it's saved by
  * @param column     which of the grid's "side" places it's on
  * @param row        which of its "depth" places
  * @param sideAlongX whether its grid's "side" places run along x, and "depth" along z, or the other way about
  * @param turn       how far it's turned clockwise from facing north, in degrees (see {@link PieceDefinition#directions})
+ * @param kept       the very item it was put down as, never changed, or empty for a plain one (see
+ *                   {@link PieceDefinition#keepsData})
  */
-public record DataPiece(Holder<PieceDefinition> definition, int column, int row, boolean sideAlongX, float turn) implements ModelPiece {
+public record DataPiece(Holder<PieceDefinition> definition, int column, int row, boolean sideAlongX, float turn, ItemStack kept) implements ModelPiece {
 	public static final Identifier KIND = Amalgam.id("data_piece");
 	private static final Codec<Holder<PieceDefinition>> DEFINITION = RegistryFixedCodec.create(PieceDefinition.REGISTRY);
-	/** How it's saved: its definition by name, its spot, and its turn. */
+	/** How it's saved: its definition by name, its spot, its turn, and the item it keeps, if any. */
 	public static final MapCodec<DataPiece> CODEC = RecordCodecBuilder.<DataPiece>mapCodec(fields -> fields.group(
 			DEFINITION.fieldOf("Piece").forGetter(DataPiece::definition),
 			Codec.INT.fieldOf("Column").forGetter(DataPiece::column),
 			Codec.INT.fieldOf("Row").forGetter(DataPiece::row),
 			Codec.BOOL.fieldOf("SideAlongX").forGetter(DataPiece::sideAlongX),
-			Codec.FLOAT.fieldOf("Turn").forGetter(DataPiece::turn)).apply(fields, DataPiece::new)).validate(DataPiece::onItsGrid);
+			Codec.FLOAT.fieldOf("Turn").forGetter(DataPiece::turn),
+			ItemStack.CODEC.optionalFieldOf("Item").forGetter(piece -> piece.kept.isEmpty() ? Optional.empty() : Optional.of(piece.kept)))
+			.apply(fields, (definition, column, row, sideAlongX, turn, kept) -> new DataPiece(definition, column, row, sideAlongX, turn, kept.orElse(ItemStack.EMPTY))))
+			.validate(DataPiece::onItsGrid);
 
 	private static final Codec<Direction> SIDE = Direction.CODEC.validate(side -> side.getAxis().isHorizontal() ? DataResult.success(side)
 			: DataResult.error(() -> "faces " + side + ", not a side"));
@@ -63,6 +70,11 @@ public record DataPiece(Holder<PieceDefinition> definition, int column, int row,
 
 	public DataPiece {
 		turn = Mth.positiveModulo(turn, 360.0F);
+	}
+
+	/** A data piece that keeps no item. */
+	public DataPiece(Holder<PieceDefinition> definition, int column, int row, boolean sideAlongX, float turn) {
+		this(definition, column, row, sideAlongX, turn, ItemStack.EMPTY);
 	}
 
 	// A definition can change under pieces saved with it: one whose spot is no longer on its grid doesn't load.
@@ -86,7 +98,10 @@ public record DataPiece(Holder<PieceDefinition> definition, int column, int row,
 		boolean sideAlongX = !defined.directionalGrid() || context.getHorizontalDirection().getAxis() == Direction.Axis.Z;
 		int column = nearest(defined.grid().side(), sideAlongX ? x : z), row = nearest(defined.grid().depth(), sideAlongX ? z : x);
 		float turn = Turning.towardPlacer(context, defined.directions());
-		return new Placement(pos, new DataPiece(definition, column, row, sideAlongX, turn));
+		// Only kept when there's something to keep, so a plain one is saved as one that keeps nothing.
+		ItemStack held = context.getItemInHand();
+		ItemStack kept = defined.keepsData() && !held.isComponentsPatchEmpty() ? held.copyWithCount(1) : ItemStack.EMPTY;
+		return new Placement(pos, new DataPiece(definition, column, row, sideAlongX, turn, kept));
 	}
 
 	private static int nearest(List<Double> spots, double at) {
@@ -117,6 +132,12 @@ public record DataPiece(Holder<PieceDefinition> definition, int column, int row,
 	@Override
 	public Identifier model() {
 		return definition.value().model();
+	}
+
+	// Drawn the same whatever item it keeps, which is left out: an item stack is only ever equal to itself.
+	@Override
+	public Object look() {
+		return kept.isEmpty() ? this : new DataPiece(definition, column, row, sideAlongX, turn);
 	}
 
 	// A box of its model moved from the middle of the block to its spot, facing north: the library turns it.
@@ -187,6 +208,6 @@ public record DataPiece(Holder<PieceDefinition> definition, int column, int row,
 
 	@Override
 	public ItemStack item(LevelReader level) {
-		return new ItemStack(definition.value().item());
+		return kept.isEmpty() ? new ItemStack(definition.value().item()) : kept.copy();
 	}
 }
