@@ -47,9 +47,12 @@ import net.minecraft.world.level.block.SoundType;
  *   "directions": 4,                                optional (4): how many ways its front can face whoever places it,
  *                                                   1, 4, 8 or 16 (always north, or a quarter, an eighth or a
  *                                                   sixteenth of a turn apart); its boxes turn with its model
- *   "needs_support": true                           optional (true): it needs the top of the block below under any
+ *   "needs_support": true,                          optional (true): it needs the top of the block below under any
  *                                                   of its lowest boxes, and falls off without it; false keeps it up
  *                                                   regardless
+ *   "keeps_data": false                             optional (false): it keeps the very item put down, with any data
+ *                                                   of its own (a name, damage, a binding), and gives that back;
+ *                                                   otherwise only plain items place it, and it gives back a fresh one
  * }
  * </pre>
  *
@@ -61,7 +64,8 @@ import net.minecraft.world.level.block.SoundType;
  * they know any world's data.
  */
 public record PieceDefinition(Item item, ResourceLocation model, Grid grid, List<List<Double>> boxes, Block sound, float hardness, int light,
-		List<Item> alsoTakenOffBy, boolean crackOutsideOnly, boolean crouchOnly, boolean directionalGrid, float crackSize, int directions, boolean needsSupport) {
+		List<Item> alsoTakenOffBy, boolean crackOutsideOnly, boolean crouchOnly, boolean directionalGrid, float crackSize, int directions, boolean needsSupport,
+		boolean keepsData) {
 	public static final ResourceKey<Registry<PieceDefinition>> REGISTRY = ResourceKey.createRegistryKey(ResourceLocation.fromNamespaceAndPath(Amalgam.NAMESPACE, "amalgam_piece"));
 
 	/** Where the middle of a piece can be: across the placer's view, and going away from them. */
@@ -103,7 +107,8 @@ public record PieceDefinition(Item item, ResourceLocation model, Grid grid, List
 			Codec.BOOL.optionalFieldOf("directional_grid", true).forGetter(PieceDefinition::directionalGrid),
 			Codec.floatRange(0.0625F, 4).optionalFieldOf("crack_size", 1.0F).forGetter(PieceDefinition::crackSize),
 			DIRECTIONS.optionalFieldOf("directions", 4).forGetter(PieceDefinition::directions),
-			Codec.BOOL.optionalFieldOf("needs_support", true).forGetter(PieceDefinition::needsSupport)).apply(type, PieceDefinition::new));
+			Codec.BOOL.optionalFieldOf("needs_support", true).forGetter(PieceDefinition::needsSupport),
+			Codec.BOOL.optionalFieldOf("keeps_data", false).forGetter(PieceDefinition::keepsData)).apply(type, PieceDefinition::new));
 
 	/** The definition this item places, if any: the first, if several name it. */
 	public static Optional<Holder.Reference<PieceDefinition>> forItem(HolderLookup.Provider registries, Item item) {

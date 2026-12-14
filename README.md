@@ -54,6 +54,7 @@ Definitions are read when a world loads, not by `/reload`. If several definition
 | `also_taken_off_by` | no | `[]` | Other items that take it off when used while crouching. |
 | `crack_outside_only` | no | `false` | Mining cracks skip what's inside the model. |
 | `crouch_only` | no | `false` | Only placed while crouching. For items that already do something when used on a block, which they keep otherwise. |
+| `keeps_data` | no | `false` | Keeps the very item put down, with any data of its own (a name, damage, a binding), and gives that back. If `false`, only plain items place it, and it gives back a fresh one. |
 | `crack_size` | no | `1` | How big mining cracks are on it: 1 is the game's own size, 0.5 is half (0.0625 to 4). |
 
 Boxes and models are in pixels (16 to a block), made as the piece stands in the middle of the block, facing north.
