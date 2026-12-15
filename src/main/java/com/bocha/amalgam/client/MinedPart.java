@@ -36,7 +36,7 @@ final class MinedPart {
 			if (player == minecraft.player)
 				continue;
 			Vec3 eye = player.getEyePosition();
-			BlockHitResult hit = shape.clip(eye, eye.add(player.getViewVector(1.0F).scale(player.blockInteractionRange() + 1.0)), pos);
+			BlockHitResult hit = shape.clip(eye, eye.add(player.getViewVector(1.0F).scale(player.getBlockReach() + 1.0)), pos);
 			if (hit != null)
 				return hit.getLocation();
 		}

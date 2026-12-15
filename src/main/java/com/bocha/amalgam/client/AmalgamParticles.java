@@ -19,7 +19,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.client.extensions.common.IClientBlockExtensions;
+import net.minecraftforge.client.extensions.common.IClientBlockExtensions;
 
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.piece.AmalgamPiece;
@@ -120,7 +120,7 @@ final class AmalgamParticles implements IClientBlockExtensions {
 		for (int n = 0; n < count; n++) {
 			// Somewhere in a box picked by how big it is.
 			double pick = random.nextDouble() * volume;
-			AABB box = boxes.getLast();
+			AABB box = boxes.get(boxes.size() - 1);
 			for (AABB each : boxes) {
 				pick -= volume(each);
 				if (pick < 0.0) {

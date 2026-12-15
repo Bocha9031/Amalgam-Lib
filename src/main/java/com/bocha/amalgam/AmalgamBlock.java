@@ -3,6 +3,7 @@ package com.bocha.amalgam;
 import com.bocha.amalgam.piece.Spots;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import javax.annotation.Nullable;
@@ -14,11 +15,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Containers;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -27,7 +28,6 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
@@ -47,9 +47,11 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.event.entity.player.UseItemOnBlockEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.client.extensions.common.IClientBlockExtensions;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.network.PacketDistributor;
 
+import com.bocha.amalgam.client.AmalgamClient;
 import com.bocha.amalgam.piece.AmalgamPiece;
 import com.bocha.amalgam.piece.Turning;
 import com.bocha.amalgam.net.PieceBrokenPayload;
@@ -93,12 +95,19 @@ public class AmalgamBlock extends Block implements EntityBlock {
 
 	/** The state for a space giving off this much light (capped at full). */
 	public BlockState withLight(BlockState state, int light) {
-		return state.setValue(LIGHT, Math.clamp(light, 0, 15));
+		return state.setValue(LIGHT, Mth.clamp(light, 0, 15));
 	}
 
 	@Override
 	public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
 		return new AmalgamBlockEntity(pos, state);
+	}
+
+	// The bits that fly off it come off its pieces (see AmalgamParticles). Only ever called on the client, so the client
+	// class it calls is never loaded on a dedicated server.
+	@Override
+	public void initializeClient(Consumer<IClientBlockExtensions> consumer) {
+		consumer.accept(AmalgamClient.blockExtensions());
 	}
 
 	@Nullable
@@ -139,7 +148,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	private static Vec3 aimedPoint(VoxelShape shape, BlockPos pos, Player player) {
 		Vec3 eye = player.getEyePosition();
 		Vec3 look = player.getViewVector(1.0F);
-		BlockHitResult hit = shape.clip(eye, eye.add(look.scale(player.blockInteractionRange() + 1.0)), pos);
+		BlockHitResult hit = shape.clip(eye, eye.add(look.scale(player.getBlockReach() + 1.0)), pos);
 		if (hit != null)
 			return hit.getLocation();
 		return eye.add(look.scale(Math.max(0.0, Vec3.atCenterOf(pos).subtract(eye).dot(look))));
@@ -224,7 +233,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 		SoundType sound = piece.sound();
 		level.playSound(player, pos, sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1.0F) / 2.0F, sound.getPitch() * 0.8F);
 		level.gameEvent(GameEvent.BLOCK_PLACE, pos, GameEvent.Context.of(player, level.getBlockState(pos)));
-		stack.consume(1, player);
+		consume(stack, player);
 		return InteractionResult.sidedSuccess(level.isClientSide);
 	}
 
@@ -234,7 +243,13 @@ public class AmalgamBlock extends Block implements EntityBlock {
 		level.gameEvent(player, GameEvent.BLOCK_CHANGE, pos);
 		if (player != null)
 			player.awardStat(Stats.ITEM_USED.get(stack.getItem()));
-		stack.consume(1, player);
+		consume(stack, player);
+	}
+
+	// One of the stack used up, as placing a block does, unless whoever used it is in creative.
+	private static void consume(ItemStack stack, @Nullable Player player) {
+		if (player == null || !player.getAbilities().instabuild)
+			stack.shrink(1);
 	}
 
 	/**
@@ -243,7 +258,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	 */
 	private static void pieceBreakEffects(ServerLevel level, BlockPos pos, AmalgamBlockEntity space, int index, @Nullable Player player) {
 		AmalgamPiece piece = space.piece(index);
-		PacketDistributor.sendToPlayersTrackingChunk(level, new ChunkPos(pos), new PieceBrokenPayload(pos, index));
+		Amalgam.CHANNEL.send(PacketDistributor.TRACKING_CHUNK.with(() -> level.getChunkAt(pos)), new PieceBrokenPayload(pos, index));
 		SoundType sound = piece.sound();
 		level.playSound(null, pos, sound.getBreakSound(), SoundSource.BLOCKS, (sound.getVolume() + 1.0F) / 2.0F, sound.getPitch() * 0.8F);
 		level.gameEvent(player, GameEvent.BLOCK_CHANGE, pos);
@@ -286,7 +301,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 
 	// Whatever is still in the space when the block goes, however it goes, lets out what it holds.
 	@Override
-	protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+	public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
 		AmalgamBlockEntity space = state.is(newState.getBlock()) ? null : space(level, pos);
 		if (space != null)
 			for (AmalgamPiece piece : space.pieces())
@@ -305,7 +320,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 
 	// An empty space isn't anything, so it goes.
 	@Override
-	protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+	public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
 		AmalgamBlockEntity space = space(level, pos);
 		return space != null && anythingSupported(space, level, pos);
 	}
@@ -313,7 +328,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	// A space set some other way than by a piece's item (a command) is checked the next tick, by which time the pieces
 	// put in with it are there.
 	@Override
-	protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+	public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
 		super.onPlace(state, level, pos, oldState, movedByPiston);
 		if (!oldState.is(this))
 			level.scheduleTick(pos, this, 1);
@@ -322,7 +337,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	// When a block a piece holds on to or stands on changes, check it still holds. When nothing in the space would be left,
 	// it all falls off right away, like a torch; otherwise the server takes off just what fell on the next tick.
 	@Override
-	protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+	public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
 		AmalgamBlockEntity space = space(level, pos);
 		if (space != null) {
 			boolean affected = false;
@@ -339,7 +354,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 
 	// Pieces that lost their support fall off, dropping as items, and the rest stay.
 	@Override
-	protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+	public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
 		AmalgamBlockEntity space = space(level, pos);
 		// Nothing to drop or break: it just goes, quietly.
 		if (space == null || space.size() == 0) {
@@ -380,7 +395,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 
 	// Only what's solid of each piece (phials, not labels: those are only paper, like signs).
 	@Override
-	protected VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+	public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
 		AmalgamBlockEntity space = space(world, pos);
 		return space == null ? Shapes.empty() : space.collisionShape();
 	}
@@ -401,7 +416,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 			return super.getSoundType(state, level, pos, entity);
 		if (entity instanceof Player player) {
 			Vec3 eye = player.getEyePosition();
-			BlockHitResult hit = space.shape().clip(eye, eye.add(player.getViewVector(1.0F).scale(player.blockInteractionRange() + 1.0)), pos);
+			BlockHitResult hit = space.shape().clip(eye, eye.add(player.getViewVector(1.0F).scale(player.getBlockReach() + 1.0)), pos);
 			if (hit != null)
 				return space.piece(pieceAt(space, hit.getLocation())).sound();
 		}
@@ -414,7 +429,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	// Each piece is mined in its own time. The server can't see exactly where the player looks, so it allows the quickest
 	// piece's time, rather than turn down a quick one mined on time.
 	@Override
-	protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
+	public float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
 		float progress = super.getDestroyProgress(state, player, level, pos);
 		AmalgamBlockEntity space = space(level, pos);
 		if (space == null || space.size() == 0)
@@ -433,16 +448,17 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	// With more than one piece in the space, mining breaks only the piece being looked at (the whole of a pile): its own
 	// sound and bits, rather than the whole block's. The block itself stays (see onDestroyedByPlayer).
 	@Override
-	public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+	public void playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
 		AmalgamBlockEntity space = space(level, pos);
-		if (space == null || space.size() <= 1)
-			return super.playerWillDestroy(level, pos, state, player);
+		if (space == null || space.size() <= 1) {
+			super.playerWillDestroy(level, pos, state, player);
+			return;
+		}
 		if (level instanceof ServerLevel server) {
 			int index = targetedPiece(space, pos, player);
 			if (index >= 0)
 				pieceBreakEffects(server, pos, space, index, player);
 		}
-		return state;
 	}
 
 	// The piece being mined comes off whole (every item of a pile), dropping its items when the player could harvest it,
@@ -473,7 +489,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 
 	// Breaking the block drops everything in it, each item with a 1 in (blast size) chance to survive an explosion.
 	@Override
-	protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+	public List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
 		List<ItemStack> drops = new ArrayList<>();
 		if (!(params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof AmalgamBlockEntity space))
 			return drops;
@@ -487,40 +503,34 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	}
 
 	// Picking the block (middle-click) gives the piece under the cursor, as itself: an aspect label with its aspect, a
-	// phial filled with its essentia. Mods showing the block's name can use this too. Ctrl-picking in
-	// creative adds that piece's own data, a label's writing (see AmalgamBlockEntity#picked).
+	// phial filled with its essentia. Mods showing the block's name can use this too. Ctrl-picking in creative adds that
+	// piece's own data, a label's writing (see AmalgamClient#pickWithData).
 	@Override
-	public ItemStack getCloneItemStack(BlockState state, HitResult target, LevelReader level, BlockPos pos, Player player) {
+	public ItemStack getCloneItemStack(BlockState state, HitResult target, BlockGetter level, BlockPos pos, Player player) {
 		AmalgamBlockEntity space = space(level, pos);
 		int index = space == null ? -1 : pieceAt(space, target.getLocation());
-		if (index < 0)
+		if (index < 0 || !(level instanceof LevelReader reader))
 			return ItemStack.EMPTY;
-		space.picked(index);
-		return space.piece(index).item(level);
+		return space.piece(index).item(reader);
 	}
 
 	// Use
 
 	// The piece under the cursor gets the first say about an item used on it, told where it was hit as though it weren't
-	// turned (see AmalgamPiece#useItemOn).
+	// turned (see AmalgamPiece#useItemOn). If it passes, a click with the main hand is then its use without an item (see
+	// AmalgamPiece#useWithoutItem): how later versions of the game split a block's use in two.
 	@Override
-	protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
-		AmalgamBlockEntity space = space(level, pos);
-		int index = space == null ? -1 : pieceAt(space, hitResult.getLocation());
-		if (index < 0)
-			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-		AmalgamPiece piece = space.piece(index);
-		return piece.useItemOn(space, index, stack, level, pos, player, Turning.of(piece).turnBack(hitResult, piece.shape()));
-	}
-
-	@Override
-	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
+	public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
 		AmalgamBlockEntity space = space(level, pos);
 		int index = space == null ? -1 : pieceAt(space, hitResult.getLocation());
 		if (index < 0)
 			return InteractionResult.PASS;
 		AmalgamPiece piece = space.piece(index);
-		return piece.useWithoutItem(space, index, level, pos, player, Turning.of(piece).turnBack(hitResult, piece.shape()));
+		BlockHitResult hit = Turning.of(piece).turnBack(hitResult, piece.shape());
+		InteractionResult result = piece.useItemOn(space, index, player.getItemInHand(hand), level, pos, player, hit);
+		if (result != InteractionResult.PASS || hand != InteractionHand.MAIN_HAND)
+			return result;
+		return piece.useWithoutItem(space, index, level, pos, player, hit);
 	}
 
 	/**
@@ -529,18 +539,16 @@ public class AmalgamBlock extends Block implements EntityBlock {
 	 * crouch behaviour (placing against it). This listens before the item and block get their turn, because crouching with
 	 * an item in hand normally skips the block entirely.
 	 */
-	public static void onUseItemOnBlock(UseItemOnBlockEvent event) {
-		if (event.getUsePhase() != UseItemOnBlockEvent.UsePhase.ITEM_BEFORE_BLOCK)
-			return;
-		Player player = event.getPlayer();
-		if (player == null || !player.isSecondaryUseActive() || !player.mayBuild())
+	public static void onUseItemOnBlock(PlayerInteractEvent.RightClickBlock event) {
+		Player player = event.getEntity();
+		if (!player.isSecondaryUseActive() || !player.mayBuild())
 			return;
 		Level level = event.getLevel();
 		BlockPos pos = event.getPos();
 		AmalgamBlockEntity space = space(level, pos);
 		if (space == null)
 			return;
-		int index = pieceAt(space, event.getUseOnContext().getClickLocation());
+		int index = pieceAt(space, event.getHitVec().getLocation());
 		if (index < 0)
 			return;
 		ItemStack held = event.getItemStack();
@@ -554,6 +562,7 @@ public class AmalgamBlock extends Block implements EntityBlock {
 			player.getInventory().placeItemBackInInventory(taken.item());
 			taken.contents().forEach(player.getInventory()::placeItemBackInInventory);
 		}
-		event.cancelWithResult(ItemInteractionResult.sidedSuccess(level.isClientSide));
+		event.setCanceled(true);
+		event.setCancellationResult(InteractionResult.sidedSuccess(level.isClientSide));
 	}
 }

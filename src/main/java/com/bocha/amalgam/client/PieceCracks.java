@@ -29,8 +29,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.BlockDestructionProgress;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.fml.util.ObfuscationReflectionHelper;
-import net.neoforged.neoforge.client.model.IQuadTransformer;
+import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
+import net.minecraftforge.client.model.IQuadTransformer;
 
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.piece.AmalgamPiece;
@@ -71,13 +71,20 @@ final class PieceCracks {
 	private PieceCracks() {
 	}
 
+	// The field's name in the game as players have it (destructionProgress), or else its own name, in a dev run whose
+	// game isn't obfuscated and can't translate one into the other.
 	@Nullable
 	private static Field findProgress() {
 		try {
-			return ObfuscationReflectionHelper.findField(LevelRenderer.class, "destructionProgress");
-		} catch (RuntimeException e) {
-			Amalgam.LOGGER.warn("Couldn't find how far blocks are mined; amalgams will show the game's own cracks", e);
-			return null;
+			return ObfuscationReflectionHelper.findField(LevelRenderer.class, "f_109409_");
+		} catch (RuntimeException obfuscated) {
+			try {
+				return ObfuscationReflectionHelper.findField(LevelRenderer.class, "destructionProgress");
+			} catch (RuntimeException named) {
+				named.addSuppressed(obfuscated);
+				Amalgam.LOGGER.warn("Couldn't find how far blocks are mined; amalgams will show the game's own cracks", named);
+				return null;
+			}
 		}
 	}
 
@@ -201,8 +208,8 @@ final class PieceCracks {
 		for (Vector3f corner : corners(quad)) {
 			Vector3f offset = new Vector3f(corner).sub(face.origin());
 			Vector3f point = corner.add(new Vector3f(normal).mul(lift));
-			consumer.addVertex(pose, point.x, point.y, point.z).setColor(-1).setUv(0.5F + offset.dot(face.across()) / size, 0.5F + offset.dot(face.down()) / size)
-					.setLight(packedLight).setNormal(pose, normal.x, normal.y, normal.z);
+			consumer.vertex(pose.pose(), point.x, point.y, point.z).color(1.0F, 1.0F, 1.0F, 1.0F).uv(0.5F + offset.dot(face.across()) / size, 0.5F + offset.dot(face.down()) / size)
+					.uv2(packedLight).normal(pose.normal(), normal.x, normal.y, normal.z).endVertex();
 		}
 	}
 
@@ -339,8 +346,8 @@ final class PieceCracks {
 			for (int i = 0; i < 4; i++) {
 				int v = backwards ? 3 - i : i;
 				Vector3f point = points[v];
-				consumer.addVertex(pose, point.x, point.y, point.z).setColor(-1).setUv(0.5F + corners[v][0] / size, 0.5F + corners[v][1] / size).setLight(packedLight)
-						.setNormal(pose, normal.x, normal.y, normal.z);
+				consumer.vertex(pose.pose(), point.x, point.y, point.z).color(1.0F, 1.0F, 1.0F, 1.0F).uv(0.5F + corners[v][0] / size, 0.5F + corners[v][1] / size).uv2(packedLight)
+						.normal(pose.normal(), normal.x, normal.y, normal.z).endVertex();
 			}
 		}
 	}

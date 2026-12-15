@@ -20,10 +20,10 @@ import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.ChunkRenderTypeSet;
-import net.neoforged.neoforge.client.model.BakedModelWrapper;
-import net.neoforged.neoforge.client.model.IQuadTransformer;
-import net.neoforged.neoforge.client.model.data.ModelData;
+import net.minecraftforge.client.ChunkRenderTypeSet;
+import net.minecraftforge.client.model.BakedModelWrapper;
+import net.minecraftforge.client.model.IQuadTransformer;
+import net.minecraftforge.client.model.data.ModelData;
 
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.piece.AmalgamPiece;
@@ -202,7 +202,7 @@ final class AmalgamBakedModel extends BakedModelWrapper<BakedModel> {
 		List<AmalgamPiece> pieces = pieces(data);
 		AmalgamPiece piece = mined(pieces, data);
 		if (piece == null && !pieces.isEmpty())
-			piece = pieces.getFirst();
+			piece = pieces.get(0);
 		TextureAtlasSprite sprite = piece == null ? null : particleOf(piece);
 		return sprite != null ? sprite : super.getParticleIcon(data);
 	}

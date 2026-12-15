@@ -13,6 +13,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.RegistryFixedCodec;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.ExtraCodecs;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -43,30 +44,30 @@ public record DataPiece(Holder<PieceDefinition> definition, int column, int row,
 	public static final ResourceLocation KIND = Amalgam.id("data_piece");
 	private static final Codec<Holder<PieceDefinition>> DEFINITION = RegistryFixedCodec.create(PieceDefinition.REGISTRY);
 	/** How it's saved: its definition by name, its spot, its turn, and the item it keeps, if any. */
-	public static final MapCodec<DataPiece> CODEC = RecordCodecBuilder.<DataPiece>mapCodec(fields -> fields.group(
+	public static final MapCodec<DataPiece> CODEC = ExtraCodecs.validate(RecordCodecBuilder.<DataPiece>mapCodec(fields -> fields.group(
 			DEFINITION.fieldOf("Piece").forGetter(DataPiece::definition),
 			Codec.INT.fieldOf("Column").forGetter(DataPiece::column),
 			Codec.INT.fieldOf("Row").forGetter(DataPiece::row),
 			Codec.BOOL.fieldOf("SideAlongX").forGetter(DataPiece::sideAlongX),
 			Codec.FLOAT.fieldOf("Turn").forGetter(DataPiece::turn),
-			ItemStack.CODEC.optionalFieldOf("Item").forGetter(piece -> piece.kept.isEmpty() ? Optional.empty() : Optional.of(piece.kept)))
-			.apply(fields, (definition, column, row, sideAlongX, turn, kept) -> new DataPiece(definition, column, row, sideAlongX, turn, kept.orElse(ItemStack.EMPTY))))
-			.validate(DataPiece::onItsGrid);
+			OptionalFields.of(ItemStack.CODEC, "Item").forGetter(piece -> piece.kept.isEmpty() ? Optional.empty() : Optional.of(piece.kept)))
+			.apply(fields, (definition, column, row, sideAlongX, turn, kept) -> new DataPiece(definition, column, row, sideAlongX, turn, kept.orElse(ItemStack.EMPTY)))),
+			DataPiece::onItsGrid);
 
-	private static final Codec<Direction> SIDE = Direction.CODEC.validate(side -> side.getAxis().isHorizontal() ? DataResult.success(side)
+	private static final Codec<Direction> SIDE = ExtraCodecs.validate(Direction.CODEC, side -> side.getAxis().isHorizontal() ? DataResult.success(side)
 			: DataResult.error(() -> "faces " + side + ", not a side"));
 	/**
 	 * A data piece as 0.2.0 and before saved it, under the kind amalgam_lib:grid, facing one of four sides: read as the
 	 * same piece turned that way, and saved again as a data piece.
 	 */
-	public static final MapCodec<DataPiece> GRID_CODEC = RecordCodecBuilder.<DataPiece>mapCodec(fields -> fields.group(
+	public static final MapCodec<DataPiece> GRID_CODEC = ExtraCodecs.validate(RecordCodecBuilder.<DataPiece>mapCodec(fields -> fields.group(
 			DEFINITION.fieldOf("Piece").forGetter(DataPiece::definition),
 			Codec.INT.fieldOf("Column").forGetter(DataPiece::column),
 			Codec.INT.fieldOf("Row").forGetter(DataPiece::row),
 			Codec.BOOL.fieldOf("SideAlongX").forGetter(DataPiece::sideAlongX),
 			SIDE.fieldOf("Facing").forGetter(piece -> Direction.fromYRot(piece.turn() + 180.0F)))
-			.apply(fields, (definition, column, row, sideAlongX, facing) -> new DataPiece(definition, column, row, sideAlongX, Turning.degrees(facing))))
-			.validate(DataPiece::onItsGrid);
+			.apply(fields, (definition, column, row, sideAlongX, facing) -> new DataPiece(definition, column, row, sideAlongX, Turning.degrees(facing)))),
+			DataPiece::onItsGrid);
 
 	public DataPiece {
 		turn = Mth.positiveModulo(turn, 360.0F);
@@ -100,8 +101,13 @@ public record DataPiece(Holder<PieceDefinition> definition, int column, int row,
 		float turn = Turning.towardPlacer(context, defined.directions());
 		// Only kept when there's something to keep, so a plain one is saved as one that keeps nothing.
 		ItemStack held = context.getItemInHand();
-		ItemStack kept = defined.keepsData() && !held.isComponentsPatchEmpty() ? held.copyWithCount(1) : ItemStack.EMPTY;
+		ItemStack kept = defined.keepsData() && !isPlain(held) ? held.copyWithCount(1) : ItemStack.EMPTY;
 		return new Placement(pos, new DataPiece(definition, column, row, sideAlongX, turn, kept));
+	}
+
+	// With no data of its own: no different from a new one (which can have some already, like a tool's damage).
+	private static boolean isPlain(ItemStack stack) {
+		return !stack.hasTag() || ItemStack.isSameItemSameTags(stack, new ItemStack(stack.getItem()));
 	}
 
 	private static int nearest(List<Double> spots, double at) {

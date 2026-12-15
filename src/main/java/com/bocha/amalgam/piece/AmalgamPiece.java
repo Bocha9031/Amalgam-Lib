@@ -8,9 +8,8 @@ import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -115,10 +114,11 @@ public interface AmalgamPiece {
 	ItemStack item(LevelReader level);
 
 	/**
-	 * Client: what else goes on its {@link #item} when it's Ctrl-picked in creative, which picks a block with its data.
-	 * Only the picked piece's own data goes on it, never the rest of the space. Nothing by default.
+	 * Client: what else goes on its {@link #item} when it's Ctrl-picked in creative, which picks a block with its data:
+	 * {@code tag} is added to the item's own. Only the picked piece's own data goes on it, never the rest of the space.
+	 * Nothing by default.
 	 */
-	default void addPickedData(DataComponentMap.Builder components) {
+	default void addPickedData(CompoundTag tag) {
 	}
 
 	/**
@@ -178,14 +178,15 @@ public interface AmalgamPiece {
 	 * Right-clicking it with an item. It's {@code index} in {@code space}. {@code hit} is where it was clicked, for a piece
 	 * whose parts do different things (which book on a shelf): turned back, so the point is on its boxes as {@link #shape}
 	 * gives them, and the side is the side of it, whichever way it's turned (see {@link Turning#turnBack(BlockHitResult, VoxelShape)}).
-	 * Passing lets the block's own use, then the item's, have their turn.
+	 * Passing lets {@link #useWithoutItem}, then the item's own use, have their turn; failing skips straight to the item's.
 	 */
-	default ItemInteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-		return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+	default InteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+		return InteractionResult.PASS;
 	}
 
 	/**
-	 * Right-clicking it when the item in hand didn't do anything to it, {@code hit} turned back as for {@link #useItemOn}.
+	 * Right-clicking it with the main hand when the item in it didn't do anything to it (passed), {@code hit} turned back
+	 * as for {@link #useItemOn}.
 	 */
 	default InteractionResult useWithoutItem(AmalgamBlockEntity space, int index, Level level, BlockPos pos, Player player, BlockHitResult hit) {
 		return InteractionResult.PASS;

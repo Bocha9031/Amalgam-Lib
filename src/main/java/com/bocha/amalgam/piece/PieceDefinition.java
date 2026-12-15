@@ -15,6 +15,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.ExtraCodecs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -74,7 +75,7 @@ public record PieceDefinition(Item item, ResourceLocation model, Grid grid, List
 		private static final Grid THREE = new Grid(List.of(4.0, 8.0, 12.0), List.of(4.0, 8.0, 12.0));
 		private static final Grid FOUR = new Grid(List.of(2.0, 6.0, 10.0, 14.0), List.of(2.0, 6.0, 10.0, 14.0));
 
-		private static final Codec<List<Double>> SPOTS = Codec.doubleRange(0, 16).listOf().validate(list -> list.isEmpty() ? DataResult.error(() -> "a grid needs a spot") : DataResult.success(list));
+		private static final Codec<List<Double>> SPOTS = ExtraCodecs.validate(Codec.doubleRange(0, 16).listOf(), list -> list.isEmpty() ? DataResult.error(() -> "a grid needs a spot") : DataResult.success(list));
 		private static final Codec<Grid> LISTED = RecordCodecBuilder.create(grid -> grid.group(
 				SPOTS.fieldOf("side").forGetter(Grid::side),
 				SPOTS.fieldOf("depth").forGetter(Grid::depth)).apply(grid, Grid::new));
@@ -88,27 +89,28 @@ public record PieceDefinition(Item item, ResourceLocation model, Grid grid, List
 				grid -> grid.equals(TWO) || grid.equals(THREE) || grid.equals(FOUR) ? Either.left(grid) : Either.right(grid));
 	}
 
-	private static final Codec<List<Double>> BOX = Codec.DOUBLE.listOf().validate(box -> box.size() == 6 && box.get(0) < box.get(3) && box.get(1) < box.get(4) && box.get(2) < box.get(5)
+	private static final Codec<List<Double>> BOX = ExtraCodecs.validate(Codec.DOUBLE.listOf(), box -> box.size() == 6 && box.get(0) < box.get(3) && box.get(1) < box.get(4) && box.get(2) < box.get(5)
 			? DataResult.success(box) : DataResult.error(() -> "a box is [x1, y1, z1, x2, y2, z2], each from lower to higher: " + box));
-	private static final Codec<Integer> DIRECTIONS = Codec.INT.validate(directions -> directions == 1 || directions == 4 || directions == 8 || directions == 16
+	private static final Codec<Integer> DIRECTIONS = ExtraCodecs.validate(Codec.INT, directions -> directions == 1 || directions == 4 || directions == 8 || directions == 16
 			? DataResult.success(directions) : DataResult.error(() -> "directions is 1, 4, 8 or 16: " + directions));
 
+	// Optional fields are refused when they're wrong, rather than left at their defaults (see OptionalFields).
 	public static final Codec<PieceDefinition> CODEC = RecordCodecBuilder.create(type -> type.group(
 			BuiltInRegistries.ITEM.byNameCodec().fieldOf("item").forGetter(PieceDefinition::item),
 			ResourceLocation.CODEC.fieldOf("model").forGetter(PieceDefinition::model),
 			Grid.CODEC.fieldOf("grid").forGetter(PieceDefinition::grid),
-			BOX.listOf().validate(boxes -> boxes.isEmpty() ? DataResult.error(() -> "a piece needs a box") : DataResult.success(boxes)).fieldOf("boxes").forGetter(PieceDefinition::boxes),
-			BuiltInRegistries.BLOCK.byNameCodec().optionalFieldOf("sound", net.minecraft.world.level.block.Blocks.STONE).forGetter(PieceDefinition::sound),
-			Codec.floatRange(0, 100).optionalFieldOf("hardness", 0.3F).forGetter(PieceDefinition::hardness),
-			Codec.intRange(0, 15).optionalFieldOf("light", 0).forGetter(PieceDefinition::light),
-			BuiltInRegistries.ITEM.byNameCodec().listOf().optionalFieldOf("also_taken_off_by", List.of()).forGetter(PieceDefinition::alsoTakenOffBy),
-			Codec.BOOL.optionalFieldOf("crack_outside_only", false).forGetter(PieceDefinition::crackOutsideOnly),
-			Codec.BOOL.optionalFieldOf("crouch_only", false).forGetter(PieceDefinition::crouchOnly),
-			Codec.BOOL.optionalFieldOf("directional_grid", true).forGetter(PieceDefinition::directionalGrid),
-			Codec.floatRange(0.0625F, 4).optionalFieldOf("crack_size", 1.0F).forGetter(PieceDefinition::crackSize),
-			DIRECTIONS.optionalFieldOf("directions", 4).forGetter(PieceDefinition::directions),
-			Codec.BOOL.optionalFieldOf("needs_support", true).forGetter(PieceDefinition::needsSupport),
-			Codec.BOOL.optionalFieldOf("keeps_data", false).forGetter(PieceDefinition::keepsData)).apply(type, PieceDefinition::new));
+			ExtraCodecs.validate(BOX.listOf(), boxes -> boxes.isEmpty() ? DataResult.error(() -> "a piece needs a box") : DataResult.success(boxes)).fieldOf("boxes").forGetter(PieceDefinition::boxes),
+			OptionalFields.of(BuiltInRegistries.BLOCK.byNameCodec(), "sound", net.minecraft.world.level.block.Blocks.STONE).forGetter(PieceDefinition::sound),
+			OptionalFields.of(Codec.floatRange(0, 100), "hardness", 0.3F).forGetter(PieceDefinition::hardness),
+			OptionalFields.of(Codec.intRange(0, 15), "light", 0).forGetter(PieceDefinition::light),
+			OptionalFields.of(BuiltInRegistries.ITEM.byNameCodec().listOf(), "also_taken_off_by", List.of()).forGetter(PieceDefinition::alsoTakenOffBy),
+			OptionalFields.of(Codec.BOOL, "crack_outside_only", false).forGetter(PieceDefinition::crackOutsideOnly),
+			OptionalFields.of(Codec.BOOL, "crouch_only", false).forGetter(PieceDefinition::crouchOnly),
+			OptionalFields.of(Codec.BOOL, "directional_grid", true).forGetter(PieceDefinition::directionalGrid),
+			OptionalFields.of(Codec.floatRange(0.0625F, 4), "crack_size", 1.0F).forGetter(PieceDefinition::crackSize),
+			OptionalFields.of(DIRECTIONS, "directions", 4).forGetter(PieceDefinition::directions),
+			OptionalFields.of(Codec.BOOL, "needs_support", true).forGetter(PieceDefinition::needsSupport),
+			OptionalFields.of(Codec.BOOL, "keeps_data", false).forGetter(PieceDefinition::keepsData)).apply(type, PieceDefinition::new));
 
 	/** The definition this item places, if any: the first, if several name it. */
 	public static Optional<Holder.Reference<PieceDefinition>> forItem(HolderLookup.Provider registries, Item item) {

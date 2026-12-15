@@ -13,6 +13,9 @@ run-data/
 # Third-party dependency jars (not yours to redistribute)
 libs/
 
+# Local test mod of the docs' examples (applied by build.gradle when it's there)
+src/examples/
+
 # Generated data
 src/generated/.cache/
 

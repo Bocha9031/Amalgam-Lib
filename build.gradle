@@ -1,15 +1,15 @@
 plugins {
     id 'eclipse'
-    id 'net.neoforged.moddev' version '2.0.141'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.141'
 }
 
 version = '0.3.0'
-base.archivesName = "amalgam_lib-1.21.1"
+base.archivesName = "amalgam_lib-1.20.1"
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
-neoForge {
-    version = "21.1.266"
+legacyForge {
+    version = "1.20.1-47.4.29"
 
     runs {
         client {
@@ -32,11 +32,40 @@ neoForge {
     }
 }
 
+// Forge 1.20.1 has no hook where the clicked block has had its turn and the item hasn't (see ItemStackMixin), so one is
+// added. The refmap carries the mixin's names over to the ones the game has outside the dev environment.
+mixin {
+    add sourceSets.main, 'amalgam_lib.refmap.json'
+    config 'amalgam_lib.mixins.json'
+}
+
+// The config above is only for runs from here; installed, Forge finds it in the jar's manifest.
+tasks.named('jar') {
+    manifest.attributes('MixinConfigs': 'amalgam_lib.mixins.json')
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
 }
 
+repositories {
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+}
+
 dependencies {
-    // Only for the optional Jade plugin (compat/JadePlugin); Jade isn't needed to run the mod.
-    compileOnly files('libs/Jade-1.21.1-NeoForge-15.9.4.jar')
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    // Jade is only for the optional Jade plugins (compat/JadePlugin, and the examples'); the mod doesn't need it. A mod
+    // built for players has the game's names as players have them, so the mod* configurations remap it to the names
+    // the game has here. That's also why a Forge mod's jar can't just go in run/mods: it would crash.
+    modCompileOnly 'maven.modrinth:jade:11.13.3+forge'
+    // In runs from here, to try the Jade plugins.
+    modRuntimeOnly 'maven.modrinth:jade:11.13.3+forge'
+}
+
+// A local test mod of the docs' examples, kept out of git: set up by its own script, when it's there.
+if (file('src/examples/examples.gradle').exists()) {
+    apply from: 'src/examples/examples.gradle'
 }

@@ -1,12 +1,12 @@
 package com.bocha.amalgam;
 
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.common.Mod;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 /** Amalgam Lib as a mod: sets up the amalgam (see {@link Amalgam}). */
 @Mod(Amalgam.NAMESPACE)
 public class AmalgamLibMod {
-	public AmalgamLibMod(IEventBus modEventBus) {
-		Amalgam.register(modEventBus);
+	public AmalgamLibMod(FMLJavaModLoadingContext context) {
+		Amalgam.register(context.getModEventBus());
 	}
 }

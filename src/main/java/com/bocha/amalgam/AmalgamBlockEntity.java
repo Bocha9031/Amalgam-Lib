@@ -9,9 +9,11 @@ import java.util.function.UnaryOperator;
 
 import javax.annotation.Nullable;
 
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.DynamicOps;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
@@ -21,13 +23,16 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.client.model.data.ModelData;
-import net.neoforged.neoforge.client.model.data.ModelProperty;
+import net.minecraftforge.client.model.data.ModelData;
+import net.minecraftforge.client.model.data.ModelProperty;
+import net.minecraftforge.server.ServerLifecycleHooks;
 
 import com.bocha.amalgam.piece.AmalgamPiece;
 import com.bocha.amalgam.piece.AmalgamPieces;
@@ -44,6 +49,12 @@ public class AmalgamBlockEntity extends BlockEntity {
 	public static final ModelProperty<BlockPos> POS = new ModelProperty<>();
 
 	private final List<AmalgamPiece> pieces = new ArrayList<>();
+	/**
+	 * The pieces as saved, while they can't be read yet: a space loaded with its chunk is read before it's in its world,
+	 * whose registries pieces need (see {@link #setLevel}).
+	 */
+	@Nullable
+	private ListTag unread;
 	/** The player allowed to change a piece, and which one, set when they open its editor. */
 	@Nullable
 	private UUID editor;
@@ -55,8 +66,6 @@ public class AmalgamBlockEntity extends BlockEntity {
 	private VoxelShape collision;
 	/** Client: how the pieces looked when the block's model was last asked to draw them. */
 	private List<Object> modelLooks = List.of();
-	/** Client: the piece last picked, by number (see {@link #picked}), or -1. */
-	private int picked = -1;
 
 	public AmalgamBlockEntity(BlockPos pos, BlockState state) {
 		super(Amalgam.BLOCK_ENTITY.get(), pos, state);
@@ -231,7 +240,7 @@ public class AmalgamBlockEntity extends BlockEntity {
 	/** Same reach rule as signs: the editor closes, and edits are refused, once the player leaves or walks away. */
 	public boolean playerIsTooFarAwayToEdit(UUID player) {
 		Player editingPlayer = level == null ? null : level.getPlayerByUUID(player);
-		return editingPlayer == null || !editingPlayer.canInteractWithBlock(getBlockPos(), 4.0);
+		return editingPlayer == null || editingPlayer.distanceToSqr(getBlockPos().getX(), getBlockPos().getY(), getBlockPos().getZ()) > 64.0;
 	}
 
 	/**
@@ -262,27 +271,67 @@ public class AmalgamBlockEntity extends BlockEntity {
 	// Saving and syncing
 
 	@Override
-	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-		super.saveAdditional(tag, registries);
-		RegistryOps<Tag> ops = registries.createSerializationContext(NbtOps.INSTANCE);
+	protected void saveAdditional(CompoundTag tag) {
+		super.saveAdditional(tag);
+		// Never read, so saved just as it was loaded.
+		if (unread != null) {
+			tag.put("Pieces", unread.copy());
+			return;
+		}
+		DynamicOps<Tag> ops = ops();
 		ListTag list = new ListTag();
-		for (AmalgamPiece piece : pieces)
-			AmalgamPieces.CODEC.encodeStart(ops, piece).ifSuccess(list::add)
-					.ifError(error -> Amalgam.LOGGER.error("Couldn't save an amalgam piece at {}, {}: {}", getBlockPos(), piece, error.message()));
+		for (AmalgamPiece piece : pieces) {
+			DataResult<Tag> saved = AmalgamPieces.CODEC.encodeStart(ops, piece);
+			saved.result().ifPresent(list::add);
+			saved.error().ifPresent(error -> Amalgam.LOGGER.error("Couldn't save an amalgam piece at {}, {}: {}", getBlockPos(), piece, error.message()));
+		}
 		tag.put("Pieces", list);
 	}
 
 	@Override
-	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-		super.loadAdditional(tag, registries);
-		RegistryOps<Tag> ops = registries.createSerializationContext(NbtOps.INSTANCE);
+	public void load(CompoundTag tag) {
+		super.load(tag);
+		ListTag list = tag.getList("Pieces", Tag.TAG_COMPOUND);
+		if (level == null) {
+			unread = list;
+			pieces.clear();
+			shape = null;
+			collision = null;
+			return;
+		}
+		read(list);
+	}
+
+	// A space loaded with its chunk is only now in its world.
+	@Override
+	public void setLevel(Level level) {
+		super.setLevel(level);
+		if (unread != null) {
+			ListTag list = unread;
+			unread = null;
+			read(list);
+		}
+	}
+
+	private void read(ListTag list) {
+		DynamicOps<Tag> ops = ops();
 		pieces.clear();
-		for (Tag element : tag.getList("Pieces", Tag.TAG_COMPOUND))
-			AmalgamPieces.CODEC.parse(ops, element).ifSuccess(pieces::add)
-					.ifError(error -> Amalgam.LOGGER.warn("Deleting an unreadable amalgam piece at {}, {}: {}", getBlockPos(), element, error.message()));
+		for (Tag element : list) {
+			DataResult<AmalgamPiece> read = AmalgamPieces.CODEC.parse(ops, element);
+			read.result().ifPresent(pieces::add);
+			read.error().ifPresent(error -> Amalgam.LOGGER.warn("Deleting an unreadable amalgam piece at {}, {}: {}", getBlockPos(), element, error.message()));
+		}
 		shape = null;
 		collision = null;
 		removeIfEmpty();
+	}
+
+	// With the world's registries, which pieces that name a definition need to be saved and read. A space only has no
+	// world before it's read (see setLevel), but if it's saved then, the server's are the same.
+	private DynamicOps<Tag> ops() {
+		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+		HolderLookup.Provider registries = level != null ? level.registryAccess() : server != null ? server.registryAccess() : null;
+		return registries != null ? RegistryOps.create(NbtOps.INSTANCE, registries) : NbtOps.INSTANCE;
 	}
 
 	private List<Object> looks() {
@@ -312,20 +361,20 @@ public class AmalgamBlockEntity extends BlockEntity {
 	}
 
 	@Override
-	public void onDataPacket(Connection connection, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
-		super.onDataPacket(connection, packet, registries);
+	public void onDataPacket(Connection connection, ClientboundBlockEntityDataPacket packet) {
+		super.onDataPacket(connection, packet);
 		dataReceived();
 	}
 
 	@Override
-	public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
-		super.handleUpdateTag(tag, registries);
+	public void handleUpdateTag(CompoundTag tag) {
+		super.handleUpdateTag(tag);
 		dataReceived();
 	}
 
 	@Override
-	public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-		return saveCustomOnly(registries);
+	public CompoundTag getUpdateTag() {
+		return saveWithoutMetadata();
 	}
 
 	@Override
@@ -338,32 +387,6 @@ public class AmalgamBlockEntity extends BlockEntity {
 		return true;
 	}
 
-	/**
-	 * None of the amalgam's data goes on an item. Ctrl-picking a block in creative copies its block entity data onto the
-	 * picked item, which here is the plain item of the piece under the cursor, so that would load every piece of the
-	 * space onto a label or phial and stop it being put down. Vanilla leaves the data off when this empties the tag.
-	 */
-	@Override
-	@SuppressWarnings("deprecation")
-	public void removeComponentsFromTag(CompoundTag tag) {
-		for (String key : List.copyOf(tag.getAllKeys()))
-			tag.remove(key);
-	}
-
-	/**
-	 * Client: which piece was just picked (see AmalgamBlock#getCloneItemStack). Ctrl-picking in creative then asks this
-	 * block entity for components to add to the picked item ({@link #collectImplicitComponents}), and only that piece's
-	 * own data goes on it.
-	 */
-	public void picked(int index) {
-		picked = index;
-	}
-
-	@Override
-	protected void collectImplicitComponents(DataComponentMap.Builder components) {
-		super.collectImplicitComponents(components);
-		if (picked >= 0 && picked < pieces.size())
-			pieces.get(picked).addPickedData(components);
-		picked = -1;
-	}
+	// None of the amalgam's data goes on an item: Ctrl-picking one in creative is done by AmalgamClient, with only the
+	// picked piece's own data (see AmalgamPiece#addPickedData).
 }

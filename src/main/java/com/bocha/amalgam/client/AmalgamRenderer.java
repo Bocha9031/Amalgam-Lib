@@ -35,7 +35,7 @@ public class AmalgamRenderer implements BlockEntityRenderer<AmalgamBlockEntity> 
 			Turning turning = Turning.of(piece);
 			if (!turning.isNone()) {
 				poseStack.pushPose();
-				poseStack.mulPose(TurnedQuads.matrix(turning));
+				TurnedQuads.turn(poseStack, turning);
 			}
 			renderer.render(space.getLevel(), piece, poseStack, plain != null ? plain : buffers, packedLight);
 			if (!turning.isNone())

@@ -3,9 +3,9 @@
 A library for small decorative pieces that share one block space. On its own it adds nothing a player can use: mods and
 datapacks give it pieces.
 
-- **Minecraft:** 1.21.1
-- **Loader:** NeoForge 21.1.x
-- **Java:** 21
+- **Minecraft:** 1.20.1
+- **Loader:** Forge 47.4.x (47.4.0 or later)
+- **Java:** 17
 - **Mod ID:** `amalgam_lib`
 - **Mod version:** 0.3.0 (see [CHANGELOG.md](CHANGELOG.md))
 
@@ -98,12 +98,12 @@ saves and loads in one declaration, and the same code works on every version of 
 beside its fields as `Kind`, so don't use that name for a field. If a piece's data doesn't fit its codec, such as a
 number out of range, the piece is deleted (no item drops) and the log says why, with the data.
 
-Kind ids are saved in worlds, so they never change. Depend on the mod in `neoforge.mods.toml`:
+Kind ids are saved in worlds, so they never change. Depend on the mod in `mods.toml`:
 
 ```toml
 [[dependencies.mymod]]
     modId="amalgam_lib"
-    type="required"
+    mandatory=true
     versionRange="[0.3.0,)"
     ordering="AFTER"
     side="BOTH"

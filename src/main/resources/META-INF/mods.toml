@@ -1,5 +1,5 @@
 modLoader="javafml"
-loaderVersion="[4,)"
+loaderVersion="[47,)"
 license="All Rights Reserved"
 
 [[mods]]
@@ -12,15 +12,15 @@ displayURL="https://www.curseforge.com/minecraft/mc-mods/amalgam-lib"
 description="A library for small decorative pieces that share one block space, added by mods or datapacks."
 
 [[dependencies.amalgam_lib]]
-    modId="neoforge"
-    type="required"
-    versionRange="[21.1.232,)"
+    modId="forge"
+    mandatory=true
+    versionRange="[47.4.0,)"
     ordering="AFTER"
     side="BOTH"
 
 [[dependencies.amalgam_lib]]
     modId="minecraft"
-    type="required"
-    versionRange="[1.21.1]"
+    mandatory=true
+    versionRange="[1.20.1]"
     ordering="AFTER"
     side="BOTH"

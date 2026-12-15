@@ -73,8 +73,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 
 import com.bocha.amalgam.AmalgamBlockEntity;
 import com.bocha.amalgam.piece.AmalgamPieces;
@@ -251,7 +251,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -263,8 +263,8 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 
 import com.bocha.amalgam.AmalgamBlock;
 import com.bocha.amalgam.AmalgamBlockEntity;
@@ -300,21 +300,21 @@ public record CoinStack(int column, int row, int coins) implements ModelPiece {
 
 	// Adding a coin. Using one on a full stack does nothing, rather than starting another stack in the space above.
 	@Override
-	public ItemInteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+	public InteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
 		if (!isKindOf(stack))
-			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+			return InteractionResult.PASS;
 		if (coins >= MAX || !player.mayBuild())
-			return ItemInteractionResult.CONSUME;
+			return InteractionResult.CONSUME;
 		CoinStack taller = new CoinStack(column, row, coins + 1);
 		// A piece that grows has to check it still fits, besides itself.
 		if (space.overlaps(taller, index))
-			return ItemInteractionResult.CONSUME;
+			return InteractionResult.CONSUME;
 		if (!level.isClientSide) {
 			space.set(index, taller);
 			// The place sound, the stat and the item used up.
 			AmalgamBlock.pieceAdded(level, pos, sound(), player, stack);
 		}
-		return ItemInteractionResult.sidedSuccess(level.isClientSide);
+		return InteractionResult.sidedSuccess(level.isClientSide);
 	}
 
 	@Override
@@ -454,8 +454,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.util.ExtraCodecs;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -470,8 +471,8 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 
 import com.bocha.amalgam.AmalgamBlockEntity;
 import com.bocha.amalgam.piece.AmalgamPieces;
@@ -491,8 +492,8 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 	public static final MapCodec<Shelf> CODEC = RecordCodecBuilder.mapCodec(fields -> fields.group(
 			Direction.CODEC.fieldOf("Facing").forGetter(Shelf::facing),
 			Codec.intRange(0, ROWS - 1).fieldOf("Row").forGetter(Shelf::row),
-			// Whole stacks, so enchantments and writing are kept; an empty place is saved as {}.
-			ItemStack.OPTIONAL_CODEC.listOf().validate(books -> books.size() == SLOTS ? DataResult.success(books) : DataResult.error(() -> "not " + SLOTS + " places"))
+			// Whole stacks, so enchantments and writing are kept; an empty place is saved as air.
+			ExtraCodecs.validate(ItemStack.CODEC.listOf(), books -> books.size() == SLOTS ? DataResult.success(books) : DataResult.error(() -> "not " + SLOTS + " places"))
 					.fieldOf("Books").forGetter(Shelf::books)).apply(fields, Shelf::new));
 
 	/** Everything the chunk's drawing of it depends on, including what decides its turn. */
@@ -525,7 +526,7 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 		if (face.getAxis() == Direction.Axis.Y)
 			return null;
 		BlockPos pos = context.getClickedPos();
-		int row = Math.clamp((int) Math.floor((context.getClickLocation().y - pos.getY()) * ROWS), 0, ROWS - 1);
+		int row = Mth.clamp((int) Math.floor((context.getClickLocation().y - pos.getY()) * ROWS), 0, ROWS - 1);
 		return new Placement(pos, new Shelf(face, row, empty()));
 	}
 
@@ -536,7 +537,7 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 	public static int slotAt(Vec3 point, Direction side, BlockPos pos) {
 		Vec3 local = point.subtract(Vec3.atLowerCornerOf(pos)).subtract(Vec3.atLowerCornerOf(side.getNormal()).scale(0.001));
 		// Facing north, its left as seen from in front is east: the first place is the one furthest east.
-		return Math.clamp((int) Math.floor((14 - local.x * 16) / 4), 0, SLOTS - 1);
+		return Mth.clamp((int) Math.floor((14 - local.x * 16) / 4), 0, SLOTS - 1);
 	}
 
 	/** How high the underside of the board is in a row, in pixels. */
@@ -638,19 +639,20 @@ public record Shelf(Direction facing, int row, List<ItemStack> books) implements
 
 	// The hit is already turned back, as though it faced north.
 	@Override
-	public ItemInteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+	public InteractionResult useItemOn(AmalgamBlockEntity space, int index, ItemStack stack, Level level, BlockPos pos, Player player, BlockHitResult hit) {
 		if (!stack.is(ItemTags.BOOKSHELF_BOOKS) || !player.mayBuild())
-			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+			return InteractionResult.PASS;
 		int slot = slotAt(hit.getLocation(), hit.getDirection(), pos);
 		Shelf filled = with(slot, stack.copyWithCount(1));
 		// A piece that grows has to check it still fits.
 		if (!books.get(slot).isEmpty() || space.overlaps(filled, index))
-			return ItemInteractionResult.CONSUME;
+			return InteractionResult.CONSUME;
 		if (!level.isClientSide) {
 			space.set(index, filled);
-			stack.consume(1, player);
+			if (!player.getAbilities().instabuild)
+				stack.shrink(1);
 		}
-		return ItemInteractionResult.sidedSuccess(level.isClientSide);
+		return InteractionResult.sidedSuccess(level.isClientSide);
 	}
 
 	@Override
@@ -749,7 +751,6 @@ the shelf was hit in the world, so the plugin turns it back before asking which 
 package com.example.examplemod;
 
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.phys.BlockHitResult;
@@ -783,7 +784,7 @@ public class ShelfJadePlugin implements IWailaPlugin, IBlockComponentProvider {
 		BlockHitResult hit = Turning.of(shelf).turnBack(accessor.getHitResult(), shelf.shape());
 		ItemStack book = shelf.books().get(Shelf.slotAt(hit.getLocation(), hit.getDirection(), accessor.getPosition()));
 		if (!book.isEmpty())
-			book.getTooltipLines(Item.TooltipContext.of(accessor.getLevel()), accessor.getPlayer(), TooltipFlag.NORMAL).forEach(tooltip::add);
+			book.getTooltipLines(accessor.getPlayer(), TooltipFlag.NORMAL).forEach(tooltip::add);
 	}
 
 	@Override
